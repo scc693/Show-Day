@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Show Day · Exhibit check-in</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f5ee;color:#173f38;font:16px/1.5 system-ui}
+header{background:#103e36;color:white}
+nav,main{max-width:1080px;margin:auto;padding:22px 5%}
+nav,.line,article{display:flex;align-items:center;justify-content:space-between;gap:10px}
+nav strong{font:bold 28px Georgia}
+mark{background:#ffcb70;border-radius:6px;padding:5px 10px;font:bold 13px monospace}
+small,label{display:block;font-weight:650;font-size:14px}
+small{letter-spacing:2px;color:#41685c;margin-top:20px}
+h1,h2{font: bold clamp(34px,5vw,54px) Georgia;margin:8px 0}
+h2{font-size:26px}
+p{margin:8px 0 26px}
+.grid{display:grid;grid-template-columns:4fr 5fr;gap:24px;align-items:start}
+section,form{padding:24px;border:1px solid #d7ded4;background:white;border-radius:16px;box-shadow:0 4px 16px #163f3608}
+select,button{font:inherit;color:inherit;border:1px solid #b8c9bf;border-radius:8px;background:white;padding:11px;min-height:46px}
+select,label{width:100%;margin-top:14px}
+select{margin-top:5px;font-size:16px;font-weight:450}
+button{cursor:pointer;font-size:14px;font-weight:650}
+button:hover{background:#f3eddc}
+button:disabled{opacity:.5;cursor:default}
+#save{background:#12614f;color:white;font-size:16px;margin-top:20px;width:100%}
+#save:hover{background:#103e36}
+#status{font-weight:600;color:#914019;margin-top:12px}
+#status:empty{margin:0}
+article{border-top:1px solid #e1e6de;padding:16px 0;font-size:14px}
+article strong{display:block;font: bold 17px monospace;margin-bottom:4px}
+#empty{background:#f6f7f2;padding:34px 10px;text-align:center;border-radius:10px;margin:18px 0}
+svg{display:block;margin:0 auto 16px}
+#count{background:#e1f1e7;border-radius:20px;padding:4px 14px}
+#cancel{margin-top:10px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}section,form{padding:18px}}
+</style>
+<header><nav><strong>✺ Show Day</strong><mark>ALPHA v0.1</mark></nav></header>
+<main>
+<small>BENEWAH COUNTY FAIR · PRACTICE</small>
+<h1>Exhibit check-in</h1>
+<p>Sample tags and fairbook only. Never enter real records. Saved in this browser only, with no sync.</p>
+<div class="grid">
+<form>
+<h2 id="heading">New exhibit</h2>
+<label>Sample tag<select id="tag"></select></label>
+<label>Fairbook class<select id="group"></select></label>
+<label>Section<select id="section"></select></label>
+<label>Lot<select id="lot"></select></label>
+<button id="save">Check in exhibit</button>
+<button type="button" id="cancel" hidden>Cancel correction</button>
+<div role="status" id="status"></div>
+</form>
+<section>
+<div class="line"><h2>Checked in</h2><b id="count">0</b></div>
+<div id="empty">
+<svg width="90" height="72" viewBox="0 0 90 72" aria-hidden="true" stroke="#174a40" stroke-width="2.5" fill="none">
+<path d="M15 22Q4 0 31 14L42 24" />
+<g transform="rotate(-12 45 36)">
+<path fill="#ffca73" d="M9 35L28 14H79V58H28Z"/>
+<circle fill="white" cx="25" cy="35" r="5"/>
+<path d="M41 28H68M41 36H68M41 44H55"/></g></svg>
+<b>No exhibits yet</b><br>Check in a sample tag to start the list.</div>
+<div id="entries"></div>
+<div class="line"><button id="export">↓ Export CSV</button><button id="reset">Reset samples</button></div>
+</section></div></main>
+<script>
+const $ = id => document.getElementById(id)
+const book = {
+  '01 · Horticulture': {Vegetables:['01 · Carrots','02 · Potatoes'],Fruit:['01 · Apples','02 · Pears']},
+  '02 · Home arts': {Baking:['01 · Bread','02 · Cookies'],Textiles:['01 · Quilt','02 · Scarf']}
+}
+const tags = Array.from({length:12},(_,i) => 'DEMO-'+(101+i))
+const key = 'showday.samples.v1'
+const [tag,group,section,lot] = ['tag','group','section','lot'].map($)
+function options(field,values) {
+  field.replaceChildren(...values.map(v=>new Option(v,v)))
+}
+options(tag,tags)
+options(group,Object.keys(book))
+section.onchange = () => options(lot,book[group.value][section.value])
+group.onchange = () => {
+  options(section,Object.keys(book[group.value]))
+  section.onchange()
+}
+group.onchange()
+let rows = [], editing = null
+const tell = message => $('status').textContent = message
+try {
+  const data = JSON.parse(localStorage.getItem(key) || '[]')
+  if (!Array.isArray(data) || data.length > tags.length || !data.every(r=>Array.isArray(r) && r.length===4 && r.every(v=>typeof v==="string")) ||
+      !data.every(([id,c,s,l],i)=>tags.includes(id) && data.findIndex(r=>r[0]===id)===i &&
+        Object.hasOwn(book,c) && Object.hasOwn(book[c],s) && book[c][s].includes(l))) throw Error()
+  rows = data.map(r=>r.slice(0,4))
+} catch { tell('Could not load browser samples. Changes may be temporary.') }
+function render() {
+  $('count').textContent = rows.length
+  $('empty').hidden = !!rows.length
+  $('export').disabled = $('reset').disabled = !rows.length
+  $('entries').replaceChildren(...rows.map(([id,c,s,l])=>{
+    const item = document.createElement('article')
+    const info = document.createElement('div')
+    const title = document.createElement('strong')
+    title.textContent = id
+    info.append(title,c+' / '+s+' / '+l)
+    const edit = document.createElement('button')
+    edit.textContent = 'Correct'
+    edit.onclick = () => {
+      editing = id
+      tag.value = id
+      group.value = c
+      group.onchange()
+      section.value = s
+      section.onchange()
+      lot.value = l
+      $('heading').textContent = 'Correct '+id
+      $('save').textContent = 'Save correction'
+      $('cancel').hidden = false
+      tell('')
+      tag.focus()
+      $('heading').scrollIntoView({block:'center'})
+    }
+    item.append(info,edit)
+    return item
+  }))
+}
+function clearEdit() {
+  editing = null
+  $('heading').textContent = 'New exhibit'
+  $('save').textContent = 'Check in exhibit'
+  $('cancel').hidden = true
+  tag.value = tags.find(t=>!rows.some(r=>r[0]===t)) || tags[0]
+  tell('')
+}
+$('cancel').onclick = clearEdit
+function persist(message) {
+  clearEdit()
+  render()
+  try {
+    localStorage.setItem(key,JSON.stringify(rows))
+    tell(message)
+  } catch { tell(message+' Browser storage unavailable. Changes last until reload.') }
+}
+document.querySelector('form').onsubmit = event => {
+  event.preventDefault()
+  const row = [tag.value,group.value,section.value,lot.value]
+  if(rows.some(([id])=>id===row[0] && id!==editing))
+    return tell(row[0]+' already checked in. Choose another tag or correct the existing record.')
+  if(editing) rows[rows.findIndex(r=>r[0]===editing)] = row
+  else rows.unshift(row)
+  persist(row[0]+(editing?' corrected.':' checked in.'))
+}
+$('reset').onclick = () => {
+  if(confirm('Clear all practice entries in this browser?')) {
+    rows = []
+    group.value = Object.keys(book)[0]
+    group.onchange()
+    persist('Samples cleared.')
+  }
+}
+$('export').onclick = () => {
+  const csv = [['Sample tag','Class','Section','Lot'],...rows]
+    .map(row=>row.map(v=>'"'+v.replaceAll('"','""')+'"').join(',')).join('\r\n')
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}))
+  link.download = 'show-day-samples.csv'
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+}
+if(rows.length) clearEdit()
+render()
+</script></html>
