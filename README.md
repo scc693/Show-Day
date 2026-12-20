@@ -1,6 +1,6 @@
 # Show Day
 
-ALPHA v0.1 · Practice exhibit desk for Benewah County Fair. All classes, sections, lots and tags are illustrative. No real records, names or contact details. One browser profile, one tab at a time. Reset clears the practice list on this origin. CSV downloads remain on disk. No shared write API or multi-device sync.
+ALPHA v0.2 · Practice exhibit desk for Benewah County Fair. All classes, sections, lots and tags are illustrative. No real records, names or contact details. IndexedDB stores practice records in a separate database from v0.1. One browser profile, one tab at a time. Reset clears the practice list on this origin. CSV downloads remain on disk. No shared write API or multi-device sync.
 
 ## Run and test
 
@@ -13,3 +13,9 @@ Run smoke tests first. In Cloudflare Workers & Pages select the showday Worker a
 ## Before real use
 
 Confirm real forms and fairbook rules, configure department catalogs per fair, design authenticated volunteer roles and tenant isolation, and add durable transactional storage with duplicate constraints, correction history, retention rules and tested backup restores.
+
+## Tag practice
+
+Check in 07002 and 07003 with the same exhibitor number. Linked entries reuse the first name and address supplied. Keep descriptions anonymous. Use Judging to look up 07002 or point the camera at only the five printed digits and tap Read tag. The center crop goes to a local worker for template matching. No frame is saved or uploaded. Verify the displayed tag before tapping an award. A tap commits immediately to IndexedDB. Tap another award or Clear to correct it.
+
+The five-digit format, divisions and awards are provisional. Judging hides identity fields visually only. Anyone with this browser can switch to check-in. Use synthetic data exclusively. Do not use for official judging. Camera tests use simulated video. Test real tags in different lighting and angles before relying on recognition.
