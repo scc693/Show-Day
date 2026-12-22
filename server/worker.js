@@ -13,7 +13,8 @@ export async function authenticate(request,env) {
   if(parts.length!==3) return null
   const [h,p,s]=parts, header=unpack(h)
   if(header.alg!=='RS256' || !header.kid) return null
-  const response=await fetch(issuer+'/cdn-cgi/access/certs',{redirect:'error',cf:{cacheTtl:300,cacheEverything:true}})
+  // Workers supports manual redirect handling. Reject redirects via response.ok.
+  const response=await fetch(issuer+'/cdn-cgi/access/certs',{redirect:'manual',cf:{cacheTtl:300,cacheEverything:true}})
   if(!response.ok) return null
   const key=(await response.json()).keys.find(k=>k.kid===header.kid && k.kty==='RSA')
   if(!key) return null

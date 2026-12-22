@@ -104,7 +104,13 @@ test('shared API fails closed and accepts signed Access roles only',async t=>{
   assert.equal((await worker.fetch(new Request(url),env)).status,403)
   const key=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify'])
   const pub=await crypto.subtle.exportKey('jwk',key.publicKey)
-  t.mock.method(globalThis,'fetch',async()=>Response.json({keys:[{...pub,kid:'test'}]}))
+  let redirect=false
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    assert.equal(url,env.ACCESS_ISSUER+'/cdn-cgi/access/certs')
+    assert.equal(options.redirect,'manual')
+    if(redirect)return Response.redirect('https://other.example.org/',302)
+    return Response.json({keys:[{...pub,kid:'test'}]})
+  })
   const encode=x=>Buffer.from(JSON.stringify(x)).toString('base64url')
   const request=async(overrides={},op=null)=>{
     const msg=encode({alg:'RS256',kid:'test'})+'.'+encode({type:'app',aud:['demo'],iss:env.ACCESS_ISSUER,sub:'2',email:'judge@example.org',exp:Date.now()/1000+60,...overrides})
@@ -119,6 +125,9 @@ test('shared API fails closed and accepts signed Access roles only',async t=>{
   }
   assert.equal((await snapshot(env.DB)).revision,1)
   env.ROLES_JSON='{"judge@example.org":"judge"}'
+  redirect=true
+  assert.equal(await authenticate(await request(),env),null)
+  redirect=false
   const signIn=await worker.fetch(new Request('https://test.example/api/login',await request()),env)
   assert.equal(signIn.status,303)
   assert.equal(signIn.headers.get('Location'),'/?shared=1')
