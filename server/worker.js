@@ -1,5 +1,5 @@
 import {snapshot,change,visible,Conflict,Invalid} from './db.js'
-import {allowed} from '../public/rules.js'
+import {rights,Denied} from '../public/fair.js'
 
 const send=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
 const decode=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))
@@ -33,7 +33,7 @@ export default {
       if(request.method!=='GET') return send({error:'Unsupported method.'},405)
       try {
         // Resolve the live joins and the revision table without returning fair data.
-        await env.DB.prepare('SELECT e.tag, p.person, v.revision FROM entries e JOIN exhibitors p USING(person) CROSS JOIN events v LIMIT 0').all()
+        await env.DB.prepare('SELECT e.id,e.station, p.person, v.revision FROM entries e JOIN exhibitors p USING(person) CROSS JOIN events v LIMIT 0').all()
         return send({ok:true,release:env.RELEASE||'local'})
       } catch {
         return send({ok:false},503)
@@ -48,7 +48,7 @@ export default {
     if(!actor) return send({error:'Sign in through Access with an assigned fair role.'},403)
     if(login) return new Response(null,{status:303,headers:{Location:'/?shared=1','Cache-Control':'no-store'}})
     try {
-      if(request.method==='GET') return send(visible(await snapshot(env.DB),actor.role))
+      if(request.method==='GET') return send(visible(await snapshot(env.DB),actor))
       if(request.method!=='POST') return send({error:'Unsupported method.'},405)
       if(request.headers.get('Origin')!==url.origin || request.headers.get('Content-Type')!=='application/json')
         return send({error:'Use the Show Day form.'},403)
@@ -57,9 +57,12 @@ export default {
       const body=await request.arrayBuffer()
       if(body.byteLength>limit) return send({error:'Request too large.'},413)
       const op=JSON.parse(new TextDecoder().decode(body))
-      if(!op || typeof op.action!=='string' || !allowed(actor.role,op.action)) return send({error:'Not authorized.'},403)
-      return send(visible(await change(env.DB,actor,op),actor.role))
+      if(!op || typeof op.action!=='string' || !rights[actor.role]?.includes(op.action)) return send({error:'Not authorized.'},403)
+      if(op.protocol!==4) return send({error:'Reload Show Day v0.4.'},409)
+      if(['recover','restore'].includes(op.action) && env.ISOLATED_RESTORE!=='yes') return send({error:'Restore requires an isolated target.'},403)
+      return send(visible(await change(env.DB,actor,op),actor))
     } catch(e) {
+      if(e instanceof Denied) return send({error:e.message},403)
       if(e instanceof Conflict) return send({error:e.message},409)
       if(e instanceof Invalid) return send({error:e.message},422)
       if(e instanceof SyntaxError) return send({error:'Invalid input.'},400)

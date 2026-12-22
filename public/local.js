@@ -1,34 +1,37 @@
-import {apply,check} from './rules.js'
+import {initial,transition,visible} from './fair.js'
+import {check} from './rules.js'
 
 const open=()=>new Promise((resolve,reject)=>{
-  const q=indexedDB.open('showday-practice',1)
-  q.onupgradeneeded=()=>q.result.createObjectStore('fair')
+  const q=indexedDB.open('showday-practice',2)
+  q.onblocked=()=>reject(Error('Close older Show Day tabs, then refresh.'))
+  q.onupgradeneeded=()=>{
+    const store=q.transaction.db.objectStoreNames.contains('fair')?
+      q.transaction.objectStore('fair'):q.result.createObjectStore('fair')
+    const rows=store.get('benewah'),revision=store.get('revision')
+    revision.onsuccess=()=>store.put(initial(rows.result,revision.result),'workspace')
+  }
   q.onsuccess=()=>resolve(q.result)
   q.onerror=()=>reject(q.error)
 })
-// Use a single read/write transaction so two tabs cannot pass the same revision.
-export async function local(op) {
+export async function local(op,actor={role:'admin',id:'practice'}) {
   const db=await open()
   try {
     return await new Promise((resolve,reject)=>{
       const tx=db.transaction('fair',op?'readwrite':'readonly')
-      const store=tx.objectStore('fair')
-      const data=store.get('benewah'), version=store.get('revision')
-      let state
-      tx.oncomplete=()=>resolve(state)
-      tx.onabort=()=>reject(tx.error||new Error('Browser storage unavailable.'))
-      version.onsuccess=()=>{
+      const store=tx.objectStore('fair'),q=store.get('workspace')
+      let result
+      tx.oncomplete=()=>resolve(result)
+      tx.onabort=()=>reject(tx.error||Error('Browser storage unavailable.'))
+      q.onsuccess=()=>{
         try {
-          const rows=data.result||[]
-          const revision=version.result||0
-          state={rows,revision,role:'admin'}
-          if(!op) return
-          check(revision===op.revision,'Desk changed in another tab. Refresh first.')
-          state.rows=op.action==='reset'?[]:apply(rows,op,'admin')
-          state.revision++
-          store.put(state.rows,'benewah')
-          store.put(state.revision,'revision')
-        } catch(e){reject(e);tx.abort()}
+          let s=q.result
+          if(op){
+            check(s.revision===op.revision,'Desk changed in another tab. Refresh first.')
+            s=op.action==='reset' && actor.role==='admin'?initial([],s.revision+1):transition(s,actor,op)
+            store.put(s,'workspace')
+          }
+          result=visible(s,actor)
+        }catch(e){reject(e);tx.abort()}
       }
     })
   } finally {db.close()}

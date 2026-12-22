@@ -15,21 +15,7 @@ const admin={id:'1',role:'admin'},judge={id:'2',role:'judge'},desk={id:'3',role:
 const save=(row,original)=>({action:'save',row,original})
 const award=(original,award)=>({action:'award',original,award})
 const asBytes=text=>new TextEncoder().encode(text)
-function database(){
-  const d=new DatabaseSync(':memory:')
-  const schema=readFileSync('migrations/0001_fair.sql','utf8')
-  d.exec(schema)
-  d.exec(schema)
-  return {d,prepare(sql){return {sql,args:[],async all(){return d.prepare(sql).all()},bind(...args){this.args=args;return this}}},
-    async batch(ops){
-      d.exec('BEGIN')
-      try{
-        const out=ops.map(({sql,args})=>({results:d.prepare(sql).all(...args).map(x=>({...x}))}))
-        d.exec('COMMIT')
-        return out
-      }catch(e){d.exec('ROLLBACK');throw e}
-    }}
-}
+import {database,migrate} from './database.js'
 test('catalog keeps repeated departments and linked lots distinct',()=>{
   assert.equal(Object.keys(catalog['Flowers and Horticulture']).length,20)
   assert.equal(catalog['Flowers and Horticulture']['Class 16 - Roses'].length,6)
@@ -80,17 +66,17 @@ test('D1 SQL, stale writes, linked edits, role limits, reassignment and redactio
   await edit(desk,save(base),0)
   await assert.rejects(edit(desk,save(second),0),Conflict)
   await edit(desk,save(second),1)
-  await edit(judge,award(base.tag,'First'),2)
+  await assert.rejects(edit(judge,award(base.tag,'First'),2))
   await assert.rejects(edit(desk,award(base.tag,'Third'),3))
   await assert.rejects(edit(judge,save(base),3))
-  await edit(desk,{action:'person',person:base.person,fullname:'Updated',address:'Here'},3)
+  await edit(desk,{action:'person',person:base.person,fullname:'Updated',address:'Here'},2)
   const state=await snapshot(db)
   assert.ok(state.rows.every(r=>r.fullname==='Updated'))
-  const hidden=visible(state,'judge')
-  for(const key of ['fullname','address','person']) assert.ok(!(key in hidden.rows[0]))
-  await edit(admin,{...save({...base,tag:'07111',person:'005'},base.tag),clear:true},4)
-  assert.equal((await snapshot(db)).rows[0].award,'')
-  assert.equal(db.d.prepare('SELECT count(*) n FROM events').get().n,5)
+  const hidden=visible({...state,staff:[{id:'P',account:'2',trained:true,active:true}]},judge)
+  assert.deepEqual(hidden.rows,[])
+  await edit(admin,{...save({...base,tag:'07111',person:'005'},base.tag),clear:true},3)
+  assert.equal((await snapshot(db)).rows[1].award,'')
+  assert.equal(db.d.prepare('SELECT count(*) n FROM events').get().n,4)
 })
 test('simultaneous saves cannot overwrite a committed revision',async()=>{
   const db=database()
@@ -105,11 +91,12 @@ test('multi-chunk restore is atomic on a late write failure',async()=>{
   const op={action:'restore',rows,revision:0}
   db.d.exec("CREATE TRIGGER fail BEFORE INSERT ON entries WHEN NEW.tag='10244' BEGIN SELECT RAISE(ABORT,'simulated'); END;")
   await assert.rejects(change(db,admin,op),/simulated/)
-  assert.deepEqual(await snapshot(db),{revision:0,rows:[]})
+  assert.equal((await snapshot(db)).revision,0)
+  assert.deepEqual((await snapshot(db)).rows,[])
   assert.equal(db.d.prepare('SELECT count(*) n FROM exhibitors').get().n,0)
   db.d.exec('DROP TRIGGER fail')
   await change(db,admin,op)
-  assert.deepEqual((await snapshot(db)).rows,rows)
+  assert.deepEqual((await snapshot(db)).rows.map(({id,station,status,reason,origin,...r})=>r),rows)
 })
 test('shared API fails closed and accepts signed Access roles only',async t=>{
   const url='https://test.example/api/desk'
@@ -130,9 +117,9 @@ test('shared API fails closed and accepts signed Access roles only',async t=>{
   assert.equal(signIn.status,303)
   assert.equal(signIn.headers.get('Location'),'/?shared=1')
   const good=await worker.fetch(await request(),env)
-  assert.equal((await good.json()).rows[0].person,undefined)
+  assert.equal(good.status,403)
   assert.equal((await worker.fetch(await request({},save(second)),env)).status,403)
-  assert.equal((await worker.fetch(await request({},{...award(base.tag,'Second'),revision:1}),env)).status,200)
+  assert.equal((await worker.fetch(await request({},{...award(base.tag,'Second'),revision:1}),env)).status,403)
   for(const bad of [{aud:'other'},{exp:1},{iss:'other'},{email:'unknown@example.org'}])
     assert.equal(await authenticate(await request(bad),env),null)
 })
@@ -157,4 +144,14 @@ test('readiness checks the database schema without serving any rows',async()=>{
   assert.equal((await worker.fetch(req,{})).status,503)
   env.DB.d.exec('DROP TABLE events')
   assert.equal((await worker.fetch(req,env)).status,503)
+})
+test('populated migration retains legacy award, tag, ordering and stable ID',async()=>{
+  const db=database(false)
+  db.d.exec("INSERT INTO exhibitors VALUES('001','Pat','Here'); INSERT INTO entries VALUES('07002','001','Adult','Baking','Class 1 - Bread/Yeast','4 · Rye Bread','Loaf','Sample','First',1)")
+  migrate(db.d)
+  const [old]=(await snapshot(db)).rows
+  assert.equal(old.origin,'Legacy')
+  assert.equal(old.person,'001')
+  await change(db,admin,{...save({...old,tag:'07003'},old.tag),clear:true,revision:0})
+  assert.equal((await snapshot(db)).rows[0].id,old.id)
 })

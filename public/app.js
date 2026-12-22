@@ -1,5 +1,5 @@
 import {reconcile} from './reports.js'
-import {fields,choices,catalogFor,changesResult,label,value,check,scope} from './rules.js'
+import {fields,catalogFor,changesResult,label,value,check,scope} from './rules.js'
 import {archive,csv,restore,maxBytes} from './backup.js'
 import {createStore} from './store.js'
 
@@ -303,21 +303,7 @@ function findTag(id) {
   $('exhibit').hidden=false
   $('code').textContent='Tag '+id
   $('details').textContent=[r.division,r.group,r.section,r.lot,r.entry,r.description].join(' · ')
-  $('awards').replaceChildren(...[...choices(r.division),'Clear'].map(choice=>{
-    const b=el('button',choice)
-    b.setAttribute('aria-pressed',r.award===choice)
-    b.onclick=()=>{
-      const award=choice==='Clear'?'':choice
-      note('Saving…')
-      sync({action:'award',original:id,award},()=>{
-        if(active===id){
-          findTag(id)
-          note((shared?'Saved to shared desk':'Saved on this device')+' · '+(award||'Cleared'))
-        }
-      })
-    }
-    return b
-  }))
+  $('awards').textContent=label(r)+' · Use the workspace for judging.'
 }
 $('lookup').onsubmit=e=>{e.preventDefault();findTag($('number').value)}
 // Keep the image on-device. Compare isolated digits with rendered type samples.

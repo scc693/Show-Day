@@ -83,14 +83,8 @@ with ExitStack() as stack:
         page.click("#grab")
         page.wait_for_selector("#exhibit")
         assert page.inner_text("#code")=="Tag 07002"
-        page.click("#awards button:first-child")
-        page.wait_for_selector("text=Saved on this device")
-        page.reload()
-        page.wait_for_selector("#entries button")
-        page.click("#blind")
-        page.fill("#number","07002")
-        page.click("#lookup button:first-of-type")
-        assert page.inner_text("#awards [aria-pressed=true]")=="First"
+        assert "Unjudged" in page.inner_text("#awards")
+        assert not page.locator("#awards button").count()
         page.click("#desk")
         page.click("#entries button >> nth=0")
         page.fill("#entry","Sample correction")
@@ -100,9 +94,9 @@ with ExitStack() as stack:
             page.click("#export")
         with download.value.path().open(encoding="utf-8-sig",newline="") as f:
             data=list(csv.DictReader(f))
-            assert data[0]['entry']=='Sample correction' and data[1]['award']=='First'
+            assert data[0]['entry']=='Sample correction' and data[1]['award']==''
         page.click("#reports")
-        assert "1 unjudged" in page.inner_text("#totals")
+        assert "2 unjudged" in page.inner_text("#totals")
         assert page.locator("#tables tbody tr").count()==2
         page.click("#back")
         page.fill("#search","07002")
@@ -116,14 +110,10 @@ with ExitStack() as stack:
         page.fill("#search","07002")
         page.get_by_role("button",name="Correct",exact=True).click()
         page.fill("#tag","07004")
-        page.once("dialog",lambda d:d.dismiss())
         page.click("#save")
-        assert "First" in page.inner_text("#entries")
-        page.once("dialog",lambda d:d.accept())
-        page.click("#save")
-        page.wait_for_function("document.querySelector('#status').textContent.includes('Result cleared')")
+        page.wait_for_selector("text=07004 corrected.")
         page.fill("#search","")
-        assert "Unjudged" in page.inner_text("article:first-child")
+        assert 'Unjudged' in page.inner_text('article:first-child')
         page.click("#backups summary")
         page.once("dialog",lambda d:d.accept())
         with page.expect_download() as archive:
