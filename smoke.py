@@ -10,7 +10,7 @@ from playwright.sync_api import sync_playwright
 
 with ExitStack() as stack:
     if len(sys.argv)>1:
-        url=sys.argv[1]
+        raise SystemExit("Destructive checks require a disposable loopback server")
     else:
         server=stack.enter_context(ThreadingHTTPServer(("127.0.0.1",0),partial(SimpleHTTPRequestHandler,directory="public")))
         Thread(target=server.serve_forever,daemon=True).start()
@@ -21,7 +21,29 @@ with ExitStack() as stack:
     for width in (360,1280):
         page = browser.new_page(viewport={"width":width,"height":800})
         page.goto(url)
-        assert page.inner_text("mark") == "ALPHA v0.3"
+        page.set_default_timeout(5000)
+        page.click("text=Skip")
+        page.click("text=Tour")
+        for _ in range(5):
+            page.get_by_role("button", name="Next", exact=True).click()
+        page.click("text=Finish")
+        page.click("text=Support")
+        page.once("dialog",lambda d:d.accept())
+        page.click("text=Reset sample")
+        page.click("text=Volunteer view")
+        page.keyboard.press("Tab")
+        assert page.evaluate("document.activeElement !== document.body")
+        assert page.evaluate(r"""[...document.querySelectorAll('.tile')].every(t=>{
+            const luminance=color=>color.match(/\d+/g).slice(0,3).reduce((l,n,i)=>{
+                const c=n/255
+                return l+[.2126,.7152,.0722][i]*(c<=.04045?c/12.92:((c+.055)/1.055)**2.4)
+            },.05)
+            const style=getComputedStyle(t),ratio=luminance(style.color)/luminance(style.backgroundColor)
+            return Math.max(ratio,1/ratio)>=4.5
+        })""")
+        assert page.locator(".tile").count()>=3
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.goto(url+"/?desk=1")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.set_default_timeout(4000)
         page.wait_for_selector("#save")
