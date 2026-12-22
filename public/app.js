@@ -186,7 +186,7 @@ function render() {
 }
 $('search').oninput=$('filter').onchange=$('result').onchange=render
 $('reset').onclick=()=>{
-  if(!shared && confirm('Clear all local practice entries and results? Keep a backup first.'))
+  if(!shared && confirm('Clear the entire local workspace, including staff, decisions, shifts and vendors? Keep a backup first.'))
     sync({action:'reset'},()=>{clearEdit(true);clearFilters();forgetFile()})
 }
 function clearFilters() {

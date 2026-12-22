@@ -1,3 +1,4 @@
+import {records,checkin} from './records.js'
 import {createStore} from './store.js'
 
 const shared=new URLSearchParams(location.search).has('shared')
@@ -99,6 +100,7 @@ function render(){
   const s=state,admin=s.role==='admin',blind=s.role==='judge'
   mode.textContent=(shared?'Shared':'Local practice · simulated')+' · '+s.role+' · r'+s.revision+' · '+new Date().toLocaleTimeString()
   const views={Today:()=>[box(title('Exhibits'),String(s.rows.length))]}
+  if(!blind)Object.assign(views,{'Check-in':()=>checkin(s),Exhibitors:()=>records(s,true),Exhibits:()=>records(s)})
   nav.replaceChildren(...Object.keys(views).map(p=>button(p,()=>go(p),p===page?'active':'')))
   if(!blind) nav.append(el('a','Full desk ↗',{href:shared?'/?shared=1&full=1':'/?desk=1'}))
   nav.append(el('a','Tutorial ↗',{href:'/'}))
