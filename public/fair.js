@@ -172,6 +172,57 @@ export function transition(state,actor,op){
       put('locations',{name,kind,directions,parent:parent||null})
       break
     }
+    case 'draft':
+    case 'submit':
+    case 'return':
+    case 'review':
+    case 'release':
+    case 'reopen': {
+      const r=find(s.rows,id),d=latest(s,id)
+      check(r && r.status==='Present','Exhibit unavailable.')
+      check((d?.version||0)===op.version,'Decision changed. Read back again.')
+      if(action==='reopen'){
+        check(r.award && op.confirm===true,'Confirm reopening.')
+        invalidate(s,r,actor.id,reason())
+        break
+      }
+      const t=find(s.sessions,op.session||d?.session)
+      permit(t && !t.cancelled && t.response==='Confirmed' && matches(r,t) && !r.award)
+      if(actor.role==='judge'){
+        permit(s.seats.some(a=>a.accepted && a.session===t.id && a.staff===p.id))
+        eligible(s,t,p,false,true)
+      }
+      const record=(row,prev,changes)=>s.decisions.push({...prev,id:uid(),exhibit:row.id,session:t.id,tag:row.tag,
+        version:(prev?.version||0)+1,time:now,actor:actor.id,...changes})
+      if(action==='draft'){
+        check(!d || ['Draft','Returned','Reopened'].includes(d.state),'Decision already submitted.')
+        permit(!d || d.state==='Reopened' || d.session===t.id && d.recorder===p.id)
+        check(choices(r.division).includes(op.choice),'Invalid decision.')
+        record(r,null,{version:(d?.version||0)+1,state:'Draft',choice:op.choice,recorder:p.id,readBack:false})
+      }else if(action==='submit'){
+        permit(d?.state==='Draft' && d.session===t.id && d.recorder===p.id)
+        check(op.tag===r.tag && op.choice===d.choice && op.readBack===true,'Read back this tag and choice.')
+        record(r,d,{state:'Submitted',readBack:true,confirmedVersion:d.version})
+      }else if(action==='return' || action==='review'){
+        check(d?.state==='Submitted' && d.readBack && d.session===t.id,'Submit a confirmed decision first.')
+        record(r,d,{state:action==='return'?'Returned':'Reviewed',reviewer:actor.id,reason:action==='return'?reason():''})
+      }else{
+        check(op.confirm===true && d?.state==='Reviewed','Confirm class release.')
+        const group=s.rows.filter(x=>scope(x)===scope(r))
+        affected=[]
+        for(const row of group){
+          if(row.award || row.status==='Withdrawn')continue
+          const prev=latest(s,row.id),session=find(s.sessions,prev?.session)
+          check(row.status==='Present' && prev?.state==='Reviewed' && prev.readBack && session && !session.cancelled &&
+            session.response==='Confirmed' && matches(row,session),'Resolve every pending or missing tag in this class.')
+          row.award=prev.choice
+          row.origin='Released'
+          record(row,prev,{session:session.id,state:'Released'})
+          affected.push(row.id)
+        }
+      }
+      break
+    }
     default: throw Error('Unknown operation.')
   }
   validate(s.rows)

@@ -1,3 +1,4 @@
+import {decisions} from './judging.js'
 import {people,schedule} from './schedule.js'
 import {records,checkin} from './records.js'
 import {createStore} from './store.js'
@@ -52,7 +53,23 @@ help.append(title('Office help'),el('p','Missing a section? Check division and c
 header.append(el('strong','Show Day'),mode,button('Refresh',()=>load()),button('Help',()=>help.showModal()))
 main.append(status,content)
 shell.append(nav,main)
-document.body.append(header,shell,help)
+const tour=el('dialog')
+const steps=[
+  ['Today','Review coverage and outstanding entries. Refresh before starting a task.'],
+  ['Maps','Add the hall and tables. Use a table for both the class and its exhibits.'],
+  ['Check-in','Match the exhibitor number and verify each five-digit tag.'],
+  ['Schedule','Select the judge and assign a trained recorder or publish the shift.'],
+  ['Judging','Read back the tag and decision before submitting. Return mistakes for correction.'],
+  ['Books','Review the whole class before release. Save a private backup.']
+]
+function guide(i=0){
+  const [heading,copy]=steps[i]
+  tour.replaceChildren(el('small','Show Day · '+(i+1)+' / 6'),title(heading),el('p',copy),
+    button('Skip',()=>tour.close(),'mint'),button(i===5?'Finish':'Next',()=>i===5?tour.close():guide(i+1)))
+  if(!tour.open)tour.showModal()
+}
+help.prepend(button('Walkthrough',()=>guide()))
+document.body.append(header,shell,help,tour)
 export function tell(message){
   status.textContent=message
   if(message) status.scrollIntoView({block:'nearest'})
@@ -72,6 +89,7 @@ export async function save(op,message='Saved',after){
     dirty=false
     render()
     tell(message+' · '+new Date().toLocaleTimeString())
+    main.inert=false
     after?.()
   } catch(e){failure(e)}
   finally {main.inert=false}
@@ -99,11 +117,12 @@ async function load(){
 }
 function render(){
   const s=state,admin=s.role==='admin',blind=s.role==='judge'
-  mode.textContent=(shared?'Shared':'Local practice · simulated')+' · '+s.role+' · r'+s.revision+' · '+new Date().toLocaleTimeString()
+  mode.textContent=(shared?'Shared':'Local · this browser')+' · '+s.role+' · r'+s.revision+' · '+new Date().toLocaleTimeString()
   const views={Today:()=>[box(title('Exhibits'),String(s.rows.length))]}
   if(!blind)Object.assign(views,{'Check-in':()=>checkin(s),Exhibitors:()=>records(s,true),Exhibits:()=>records(s)})
   if(admin)Object.assign(views,{Volunteers:()=>people(s,true),Judges:()=>people(s,false)})
   if(admin || blind)views.Schedule=()=>schedule(s)
+  if(admin || blind)views[admin?'Review':'Judging']=()=>decisions(s)
   if(blind)views['My shifts']=()=>schedule(s,true)
   if(!shared && (admin || blind)){
     const switchTo=async next=>{
@@ -117,12 +136,12 @@ function render(){
       nav.replaceChildren()
       await load()
     }
-    views.Simulate=()=>admin?s.staff.filter(p=>p.active && p.trained && p.account).map(p=>
-      button('Record as '+p.name,()=>switchTo({role:'judge',id:p.account}))):[button('Office',()=>switchTo(office))]
+    views['Role preview']=()=>admin?[el('p','Local simulation only. Add an active, trained volunteer with a subject ID first.'),...s.staff.filter(p=>p.active && p.trained && p.account).map(p=>
+      button('Record as '+p.name,()=>switchTo({role:'judge',id:p.account})))]:[button('Office',()=>switchTo(office))]
   }
   nav.replaceChildren(...Object.keys(views).map(p=>button(p,()=>go(p),p===page?'active':'')))
-  if(!blind) nav.append(el('a','Full desk ↗',{href:shared?'/?shared=1&full=1':'/?desk=1'}))
-  nav.append(el('a','Tutorial ↗',{href:'/'}))
+  if(!shared)nav.append(el('a','Shared sign-in ↗',{href:'/api/login'}))
+  if(!views[page])page='Today'
   content.replaceChildren(el('h1',page),...views[page]())
 }
 await load()

@@ -52,3 +52,38 @@ test('numbered seat race, partial availability, paused account and anonymous que
   await change(f.db,admin,{...p,action:'staff',active:false,revision:s.revision})
   const paused=await snapshot(f.db); assert.throws(()=>visible(paused,actor))
 })
+async function judged(){
+  const f=await staffed(),session=f.s.sessions[0].id
+  await f.run({action:'claim',session},dana)
+  const step=(action,data={},actor=admin,r=f.s.rows[0])=>f.run({action,id:r.id,version:f.s.decisions.findLast(d=>d.exhibit===r.id)?.version||0,...data},actor)
+  const submit=async choice=>{
+    await step('draft',{choice,session},dana)
+    await assert.rejects(step('submit',{version:0,choice,tag:quilt.tag,readBack:true},dana))
+    await step('submit',{choice,tag:quilt.tag,readBack:true},dana)
+  }
+  await submit('First')
+  assert.equal(f.s.rows[0].award,'')
+  await step('return',{reason:'Correction'})
+  await submit('Second')
+  await step('review')
+  await step('release',{confirm:true})
+  return {f,step,session}
+}
+test('fresh read-back, release, atomic duplicate placing and corrected ID',async()=>{
+  const {f,step,session}=await judged()
+  const r=f.s.rows[0]
+  assert.equal(r.award,'Second')
+  const tag='07003',choice='Second'
+  await f.run({action:'save',row:{...quilt,tag},station:r.station})
+  await step('draft',{session,choice},dana)
+  await step('submit',{tag,choice,readBack:true},dana)
+  await step('review')
+  await assert.rejects(step('release',{confirm:true}),/taken/)
+  assert.deepEqual(await snapshot(f.db),f.s)
+  await f.run({action:'save',original:r.tag,row:{...r,tag:'07004'},clear:true})
+  const corrected=(await snapshot(f.db)).rows[1]
+  assert.equal(corrected.id,r.id)
+  assert.equal(corrected.station,r.station)
+  assert.equal(corrected.award,'')
+  assert.equal(f.s.decisions.at(-1).state,'Reopened')
+})

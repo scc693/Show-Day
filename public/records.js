@@ -1,3 +1,4 @@
+import {scanner} from './camera.js'
 import {el,button,form,field,box,title,select,save,tell} from './workspace.js'
 import {catalogFor,identity} from './rules.js'
 import {find,latest} from './fair.js'
@@ -77,7 +78,7 @@ function entryForm(s,old){
     field(f,'sameClass','Reuse section','checkbox')
     f.append(more)
   }
-  return box(note,f)
+  return box(scanner(tag),note,f)
 }
 const details=(s,r)=>[r.tag,r.entry,r.description,r.division,r.group,r.section,r.lot,station(s,r.station),
   '#'+r.person,r.fullname,r.status,r.reason,r.award||'Pending'].filter(Boolean).join(' · ')
