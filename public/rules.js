@@ -60,7 +60,8 @@ function pick(row) {
   return Object.fromEntries(fields.map(k=>[k,row[k]]))
 }
 export function allowed(role,action) {
-  return ({admin:['save','person','award','restore'],desk:['save','person'],judge:['award']})[role]?.includes(action)===true
+  const rights={admin:['save','person','award','restore'],desk:['save','person'],judge:['award']}
+  return Object.hasOwn(rights,role) && rights[role].includes(action)
 }
 // Use the same transitions at the desk and on the server. Never accept an
 // award from the check-in form or a replacement collection on a normal edit.

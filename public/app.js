@@ -1,3 +1,4 @@
+import {reconcile} from './reports.js'
 import {fields,choices,catalogFor,changesResult,label,value,check,scope} from './rules.js'
 import {archive,csv,restore,maxBytes} from './backup.js'
 import {local} from './local.js'
@@ -28,13 +29,16 @@ async function sync(op,done) {
   document.querySelector('main').inert=true
   try {
     const state=await (shared?remote:local)(op?{...op,revision}:null)
-    ;({rows,revision,role}=state)
+    rows=state.rows
+    revision=state.revision
+    role=state.role
     $('location').textContent=(shared?'Shared · '+role:'Local · this browser only')+' · revision '+revision
     $('desk').hidden=$('reports').hidden=role==='judge'
     $('blind').hidden=role==='desk'
     $('backups').hidden=role!=='admin'
     $('reset').hidden=shared
     if(!op){
+      forgetFile()
       clearEdit(true)
       mode(role==='judge'?'judge':'check')
     }
@@ -160,6 +164,7 @@ function render() {
   if(role==='judge'){
     $('entries').replaceChildren()
     $('tables').replaceChildren()
+    $('reconciliation').replaceChildren()
     return
   }
   options('filter',['All departments',...new Set(rows.map(r=>r.group).sort())],$('filter').value)
@@ -199,7 +204,20 @@ function reports() {
   const pendingCount=list.filter(r=>!r.award).length
   const paid=list.reduce((sum,r)=>sum+value(r),0)
   $('totals').textContent=list.length+' entries · '+(list.length-pendingCount)+' judged · '+pendingCount+' unjudged · $'+paid+' potential premiums before eligibility review. Legacy samples excluded from dollars.'
-  $('print').disabled=$('awardcsv').disabled=!list.length
+  $('print').disabled=$('awardcsv').disabled=$('personcsv').disabled=$('classcsv').disabled=!list.length
+  const {classes,people}=reconcile(list)
+  const overview=el('table','')
+  const headRow=overview.createTHead().insertRow()
+  for(const h of ['Class','Open tags','1st / Blue','2nd / Red','3rd / White','No award']) headRow.append(el('th',h))
+  const bodyRows=overview.createTBody()
+  for(const c of classes){
+    const tr=bodyRows.insertRow()
+    for(const v of [[c.division,c.group,c.section].join(' · '),c.unjudged,c.top,c.middle,c.third,c.noAward])
+      tr.insertCell().textContent=v
+  }
+  $('reconciliation').replaceChildren(overview)
+  $('personcsv').onclick=()=>download('show-day-exhibitors.csv',csv(people,Object.keys(people[0])))
+  $('classcsv').onclick=()=>download('show-day-classes.csv',csv(classes,Object.keys(classes[0])))
   const tables=$('tables')
   tables.replaceChildren()
   let current,body

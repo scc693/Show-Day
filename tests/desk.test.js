@@ -133,3 +133,15 @@ test('shared API fails closed and accepts signed Access roles only',async t=>{
   for(const bad of [{aud:'other'},{exp:1},{iss:'other'},{email:'unknown@example.org'}])
     assert.equal(await authenticate(await request(bad),env),null)
 })
+
+import {reconcile} from '../public/reports.js'
+test('class and exhibitor reports reconcile pending, no award, ribbons and placements',()=>{
+  const rows=validate([{...base,award:'Third'},{...second,award:'No award'},
+    {...base,tag:'07500',division:'Youth',person:'015',award:'Blue'},
+    {...second,tag:'07501',division:'Youth',person:'015'}])
+  const {classes,people}=reconcile(rows)
+  assert.deepEqual(people.map(p=>p.potentialUSD),[1,3])
+  assert.equal(classes[0].noAward,1)
+  assert.equal(classes[1].unjudged,1)
+  for(const c of classes) assert.equal(c.entries,c.unjudged+c.top+c.middle+c.third+c.noAward)
+})

@@ -69,7 +69,7 @@ Keep the five digits level and centered inside the box.
 </div>
 <div id="receipt" role="status"></div>
 <div id="exhibit" hidden><h2 id="code"></h2><p id="details"></p>
-<b>Award · saves on tap</b><div id="awards"></div></div>
+<b>Result · saves on tap</b><div id="awards"></div></div>
 </section>
 <div class="grid" id="check" hidden>
 <form>
@@ -115,8 +115,11 @@ Keep the five digits level and centered inside the box.
 <section id="book" hidden>
 <h2>Superintendent’s entry book</h2>
 <p id="range"></p>
-<div class="line"><button id="print">Print book</button><button id="awardcsv">Awards CSV</button><button id="back">Change filters</button></div>
+<div class="line"><button id="print">Print book</button><button id="awardcsv">Awards CSV</button><button id="classcsv">Class totals</button><button id="personcsv">Exhibitor totals</button><button id="back">Change filters</button></div>
 <p id="totals"></p>
+<details id="review"><summary>Reconcile judging by class</summary>
+<p>Counts use the current filters. Adult places and youth ribbon colors share columns. A completed class can have unfilled placements.</p>
+<div id="reconciliation"></div></details>
 <div id="tables"></div>
 </section>
 <dialog id="personDialog"><form id="profile">
