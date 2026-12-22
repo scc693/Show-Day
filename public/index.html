@@ -46,12 +46,16 @@ video{width:100%;display:block}
 [aria-pressed=true],#grab{background:#12614f;color:white}
 #receipt{font-weight:bold;margin:14px 0}
 </style>
-<header><nav><strong>✺ Show Day</strong><mark>ALPHA v0.2</mark></nav></header>
+<link rel="stylesheet" href="desk.css">
+<header><nav><strong>✺ Show Day</strong><mark>ALPHA v0.3</mark></nav></header>
 <main>
 <small>BENEWAH COUNTY FAIR · PRACTICE</small>
+<div class="line banner"><b id="location">Opening desk…</b><button id="refresh">Refresh desk</button></div>
 <h1 id="title">Exhibit check-in</h1>
-<button id="desk" aria-pressed="true">Check-in</button> <button id="blind">Judging</button>
-<p>Sample tags and fairbook only. Never enter real records. Saved in this browser only, with no sync.</p>
+<button id="desk" hidden aria-pressed="true">Check-in</button> <button id="blind" hidden>Judging</button>
+<button id="reports" hidden>Books &amp; awards</button>
+<p class="intro">2026 Open Class indoor practice · Use fictional data only. Keep names out of entries and descriptions.</p>
+<div role="status" id="notice"></div>
 <section id="judge" hidden>
 <h2>Find an exhibit</h2>
 <form id="lookup" style="box-shadow:none;border:0;padding:0">
@@ -67,16 +71,16 @@ Keep the five digits level and centered inside the box.
 <div id="exhibit" hidden><h2 id="code"></h2><p id="details"></p>
 <b>Award · saves on tap</b><div id="awards"></div></div>
 </section>
-<div class="grid" id="check">
+<div class="grid" id="check" hidden>
 <form>
 <h2 id="heading">New exhibit</h2>
 <label>Tag number<input id="tag" inputmode="numeric" pattern="[0-9]{5}" required maxlength="5" value="07002">
-</label><label>Division<select id="division"><option>Open</option><option>Junior</option></select></label>
-<label>Fairbook class<select id="group"></select></label>
-<label>Section<select id="section"></select></label>
-<label>Lot<select id="lot"></select></label>
-<label>Entry<input id="entry" required maxlength="48" value="Garden exhibit"></label>
-<label>Description<input id="description" required maxlength="120" value="Sample exhibit"></label>
+</label><label>Division<select id="division"><option>Adult</option><option>Youth</option><option value="Open">Legacy · Open</option><option value="Junior">Legacy · Junior</option></select></label>
+<label>Department<select id="group"></select></label>
+<label>Class<select id="section"></select></label>
+<label>Lot or category<select id="lot"></select></label>
+<label>Entry<input id="entry" required maxlength="48" placeholder="Short exhibit title"></label>
+<label>Description<input id="description" required maxlength="120" placeholder="Anonymous identifying details"></label>
 <label>Exhibitor no.<input id="person" required inputmode="numeric" pattern="[0-9]{1,10}" maxlength="10" value="101"></label>
 <label>Name<input id="fullname" required maxlength="64" value="Sample A"></label>
 <label>Address<input id="address" required maxlength="100" value="1 Practice Lane"></label>
@@ -87,6 +91,9 @@ Keep the five digits level and centered inside the box.
 </form>
 <section>
 <div class="line"><h2>Checked in</h2><b id="count">0</b></div>
+<label>Find by tag, exhibitor or entry<input type="search" id="search" placeholder="07002, name or item"></label>
+<div class="filters"><label>Department<select id="filter"></select></label><label>Result<select id="result"><option>All results</option><option>Unjudged</option><option>Judged</option><option>No award</option><option>Winners</option></select></label></div>
+<p id="summary"></p>
 <div id="empty">
 <svg width="90" height="72" viewBox="0 0 90 72" aria-hidden="true" stroke="#174a40" stroke-width="2.5" fill="none">
 <path d="M15 22Q4 0 31 14L42 24" />
@@ -96,309 +103,28 @@ Keep the five digits level and centered inside the box.
 <path d="M41 28H68M41 36H68M41 44H55"/></g></svg>
 <b>No exhibits yet</b><br>Check in a sample tag to start the list.</div>
 <div id="entries"></div>
-<div class="line"><button id="export">↓ Export CSV</button><button id="reset">Reset samples</button></div>
-</section></div></main>
-<script>
-const $ = id => document.getElementById(id)
-const book = {
-  '01 · Horticulture': {Vegetables:['01 · Carrots','02 · Potatoes'],Fruit:['01 · Apples','02 · Pears']},
-  '02 · Home arts': {Baking:['01 · Bread','02 · Cookies'],Textiles:['01 · Quilt','02 · Scarf']}
-}
-const [tag,group,section,lot] = ['tag','group','section','lot'].map($)
-function options(field,values) {
-  field.replaceChildren(...values.map(v=>new Option(v,v)))
-}
+<div class="line"><button id="export">Report CSV</button><button id="reset">Reset local desk</button></div>
+<details id="backups"><summary>Backup &amp; restore</summary>
+<p>Full copies contain names, addresses and awards. Keep these files private. Restore only to an empty desk. Keep an original copy before changing anything.</p>
+<button id="zip">Save ZIP</button> <button id="csv">Save full CSV</button>
+<label>Restore a v0.3 ZIP or full CSV<input type="file" id="file" accept=".csv,.zip"></label>
+<output id="preview"></output>
+<button id="restore" disabled>Restore backup</button>
+</details>
+</section></div>
+<section id="book" hidden>
+<h2>Superintendent’s entry book</h2>
+<p id="range"></p>
+<div class="line"><button id="print">Print book</button><button id="awardcsv">Awards CSV</button><button id="back">Change filters</button></div>
+<p id="totals"></p>
+<div id="tables"></div>
+</section>
+<dialog id="personDialog"><form id="profile">
+<h2 id="personTitle"></h2>
+<label>Name<input id="newName" required maxlength="64"></label>
+<label>Address<input id="newAddress" required maxlength="100"></label>
+<p id="affected"></p><p id="profileError" role="alert"></p>
+<button>Update linked tags</button> <button type="button" id="dismiss">Cancel</button>
+</form></dialog></main>
+<script type="module" src="app.js"></script></html>
 
-options(group,Object.keys(book))
-section.onchange = () => options(lot,book[group.value][section.value])
-group.onchange = () => {
-  options(section,Object.keys(book[group.value]))
-  section.onchange()
-}
-group.onchange()
-const fields = ['tag','group','section','lot','division','entry','description','person','fullname','address']
-const choices = ['First','Second','Third','No award','Clear']
-let rows = [], editing = null, active = null, busy = false
-const db = new Promise((resolve,reject)=>{
-  const request = indexedDB.open('showday-practice',1)
-  request.onupgradeneeded = ()=>request.result.createObjectStore('fair')
-  request.onsuccess = ()=>resolve(request.result)
-  request.onerror = reject
-})
-const tell = text=>$('status').textContent=text
-const note = text=>$('receipt').textContent=text
-async function write(next,done) {
-  if(busy) return
-  busy = true
-  try {
-    const tx = (await db).transaction('fair','readwrite')
-    await new Promise((resolve,reject)=>{
-      tx.oncomplete=resolve
-      tx.onabort=reject
-      tx.objectStore('fair').put(next,'benewah')
-    })
-    rows=next
-    render()
-    done()
-  } catch {
-    note('Save failed. Try again.')
-    tell('Save failed. Try again.')
-  } finally {busy=false}
-}
-function link() {
-  const matches = rows.filter(r=>r.person===$('person').value && r.tag!==editing)
-  $('linked').textContent=matches.length?'Linked tags · '+matches.map(r=>r.tag).join(', '):'New exhibitor details'
-  for(const id of ['fullname','address']){
-    $(id).readOnly=!!matches.length
-    if(matches.length) $(id).value=matches[0][id]
-  }
-}
-$('person').oninput=()=>{
-  $('fullname').value=$('address').value=''
-  link()
-}
-function clearEdit(){
-  editing=null
-  $('heading').textContent='New exhibit'
-  $('save').textContent='Check in exhibit'
-  $('cancel').hidden=true
-  let n=7002
-  while(rows.some(r=>r.tag===String(n).padStart(5,'0'))) n++
-  tag.value=String(n).padStart(5,'0')
-  link()
-  tell('')
-}
-$('cancel').onclick=clearEdit
-function render(){
-  $('count').textContent=rows.length
-  $('empty').hidden=!!rows.length
-  $('export').disabled=$('reset').disabled=!rows.length
-  $('entries').replaceChildren(...rows.map(r=>{
-    const item=document.createElement('article')
-    const info=document.createElement('div')
-    info.style.overflowWrap='anywhere'
-    const title=document.createElement('strong')
-    title.textContent=r.tag+' · #'+r.person
-    info.append(title,[r.entry,r.lot,r.award].filter(Boolean).join(' / '))
-    const edit=document.createElement('button')
-    edit.textContent='Correct'
-    edit.onclick=()=>{
-      editing=r.tag
-      for(const id of fields){
-        $(id).value=r[id]
-        if(id==='group'||id==='section') $(id).onchange()
-      }
-      link()
-      $('heading').textContent='Correct '+editing
-      $('save').textContent='Save correction'
-      $('cancel').hidden=false
-      tell('')
-      tag.focus()
-    }
-    item.append(info,edit)
-    return item
-  }))
-}
-document.querySelector('#check form').onsubmit=e=>{
-  e.preventDefault()
-  const r=Object.fromEntries(fields.map(id=>[id,$(id).value.trim()]))
-  if(Object.values(r).some(v=>!v)) return tell('Complete all fields.')
-  if(rows.some(x=>x.tag===r.tag && x.tag!==editing)) return tell('Tag already checked in.')
-  const old=rows.find(x=>x.tag===editing)
-  r.award=old?.award||''
-  write([r,...rows.filter(x=>x!==old)],()=>{
-    clearEdit()
-    tell(r.tag+(old?' corrected.':' checked in.'))
-  })
-}
-$('reset').onclick=()=>{
-  if(confirm('Clear practice entries and awards?')) write([],()=>{
-    document.querySelector('#check form').reset()
-    group.onchange()
-    clearEdit()
-  })
-}
-$('export').onclick=()=>{
-  const cols=[...fields.slice(0,8),'award']
-  const csv=[cols,...rows.map(r=>cols.map(k=>r[k]))].map(row=>row.map(v=>
-    '"'+v.replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n')
-  const a=document.createElement('a')
-  a.href=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}))
-  a.download='show-day-samples.csv'
-  a.click()
-  setTimeout(()=>URL.revokeObjectURL(a.href),30000)
-}
-function hide(){
-  active=null
-  $('exhibit').hidden=true
-  note('')
-}
-function mode(judging){
-  stopCamera()
-  hide()
-  $('title').textContent=judging?'Judging':'Exhibit check-in'
-  $('check').hidden=judging
-  $('judge').hidden=!judging
-  $('desk').setAttribute('aria-pressed',!judging)
-  $('blind').setAttribute('aria-pressed',judging)
-  $('number').value=''
-}
-$('desk').onclick=()=>mode(false)
-$('blind').onclick=()=>mode(true)
-$('number').oninput=hide
-function findTag(id){
-  hide()
-  const record=rows.find(r=>r.tag===id)
-  if(!record) return note('Tag '+id+' has not been checked in.')
-  stopCamera()
-  active=id
-  $('number').value=id
-  $('exhibit').hidden=false
-  $('code').textContent='Tag '+id
-  $('details').textContent=['division','group','section','lot','entry','description'].map(k=>record[k]).join(' · ')
-  $('awards').replaceChildren(...choices.map(choice=>{
-    const b=document.createElement('button')
-    b.textContent=choice
-    b.setAttribute('aria-pressed',record.award===choice)
-    b.onclick=()=>{
-      if(busy) return
-      note('Saving…')
-      const award=choice==='Clear'?'':choice
-      write(rows.map(r=>r===record?{...r,award}:r),()=>{
-        if(active===id){
-          findTag(id)
-          note('Saved on this device · '+(award||'Cleared'))
-        }
-      })
-    }
-    return b
-  }))
-}
-$('lookup').onsubmit=e=>{e.preventDefault();findTag($('number').value)}
-db.then(d=>{
-  const q=d.transaction('fair').objectStore('fair').get('benewah')
-  q.onsuccess=()=>{rows=q.result||[];render();clearEdit()}
-  q.onerror=()=>tell('Cannot read database.')
-}).catch(()=>tell('Browser database unavailable.'))
-// Keep the image on-device. Compare isolated digits with rendered type samples.
-function recognize(event){
-  const {pixels,w,h}=event.data
-  function split(data,width,height){
-    const lum=new Uint8Array(width*height)
-    let low=255,high=0
-    for(let i=0;i<lum.length;i++){
-      const v=lum[i]=(data[i*4]+data[i*4+1]+data[i*4+2])/3
-      low=Math.min(low,v)
-      high=Math.max(high,v)
-    }
-    if(high-low<50)return []
-    const dark=(x,y)=>lum[y*width+x]<(low+high)/2
-    const glyphs=[]
-    let left=-1,top=height,bottom=0
-    for(let x=0;x<=width;x++){
-      let count=0,min=height,max=0
-      if(x<width)for(let y=0;y<height;y++)if(dark(x,y)){
-        count++
-        min=Math.min(y,min)
-        max=y
-      }
-      if(count>=2){
-        if(left<0)left=x
-        top=Math.min(top,min)
-        bottom=Math.max(bottom,max)
-      }else if(left>=0){
-        const dy=bottom-top+1,dx=x-left
-        if(dy>height*.22 && dx>=2){
-          const bits=[]
-          for(let j=0;j<28;j++)for(let i=0;i<18;i++)
-            bits.push(dark(left+Math.floor((i+.5)*dx/18),top+Math.floor((j+.5)*dy/28)))
-          glyphs.push(bits)
-        }
-        top=height;bottom=0;left=-1
-      }
-    }
-    return glyphs
-  }
-  const input=split(pixels,w,h)
-  if(input.length!==5)return postMessage('')
-  const ctx=new OffscreenCanvas(100,100).getContext('2d')
-  const templates=[]
-  for(const font of ['monospace','sans-serif','serif'])for(const weight of ['normal','bold']){
-    for(let n=0;n<10;n++){
-      ctx.fillStyle='white'
-      ctx.fillRect(0,0,100,100)
-      ctx.font=weight+' 76px '+font
-      ctx.fillStyle='black'
-      ctx.fillText(String(n),12,80)
-      const [bits]=split(ctx.getImageData(0,0,100,100).data,100,100)
-      if(bits)templates.push({n,bits})
-    }
-  }
-  let result=''
-  for(const glyph of input){
-    const scores=templates.map(({n,bits})=>({n,error:bits.reduce((s,v,i)=>s+(v!==glyph[i]),0)})).sort((a,b)=>a.error-b.error)
-    const best=scores[0]
-    if(!best||best.error>110||scores.find(x=>x.n!==best.n).error-best.error<9)return postMessage('')
-    result+=best.n
-  }
-  postMessage(result)
-}
-const video=document.querySelector('video')
-let reader,session=0
-function stopCamera(){
-  session++
-  reader?.terminate()
-  video.srcObject?.getTracks().forEach(track=>track.stop())
-  video.srcObject=null
-  $('scanner').hidden=true
-  $('start').disabled=false
-  $('grab').disabled=false
-}
-$('stop').onclick=()=>{stopCamera();note('')}
-window.addEventListener('pagehide',stopCamera)
-document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCamera()})
-$('start').onclick=async()=>{
-  hide()
-  $('start').disabled=true
-  const current=++session
-  try{
-    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false})
-    if(current!==session)return stream.getTracks().forEach(t=>t.stop())
-    video.srcObject=stream
-    $('scanner').hidden=false
-    await video.play()
-  }catch{
-    if(current===session){stopCamera();note('Camera unavailable. Type the tag number.')}
-  }
-}
-$('grab').onclick=()=>{
-  hide()
-  note('Reading…')
-  $('grab').disabled=true
-  const retry=()=>{
-    reader?.terminate()
-    $('grab').disabled=false
-    note('Could not read five digits. Try again or type the number.')
-  }
-  try{
-    const canvas=document.createElement('canvas')
-    const w=canvas.width=Math.floor(video.videoWidth*.6)
-    const h=canvas.height=Math.floor(video.videoHeight*.24)
-    const ctx=canvas.getContext('2d')
-    ctx.drawImage(video,video.videoWidth*.2,video.videoHeight*.38,w,h,0,0,w,h)
-    const pixels=ctx.getImageData(0,0,w,h).data
-    const url=URL.createObjectURL(new Blob(['onmessage='+recognize.toString()],{type:'text/javascript'}))
-    reader=new Worker(url)
-    URL.revokeObjectURL(url)
-    reader.onerror=retry
-    reader.onmessage=e=>{
-      if(!e.data)return retry()
-      $('number').value=e.data
-      reader.terminate()
-      $('grab').disabled=false
-      findTag(e.data)
-    }
-    reader.postMessage({pixels,w,h},[pixels.buffer])
-  }catch{retry()}
-}
-</script></html>

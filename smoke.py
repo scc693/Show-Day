@@ -1,24 +1,42 @@
 import csv
 import os
 import sys
-from pathlib import Path
+from contextlib import ExitStack
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+import zipfile
 from playwright.sync_api import sync_playwright
 
-url = sys.argv[1] if len(sys.argv)>1 else Path("public/index.html").resolve().as_uri()
-with sync_playwright() as pw:
+with ExitStack() as stack:
+    if len(sys.argv)>1:
+        url=sys.argv[1]
+    else:
+        server=stack.enter_context(ThreadingHTTPServer(("127.0.0.1",0),partial(SimpleHTTPRequestHandler,directory="public")))
+        Thread(target=server.serve_forever,daemon=True).start()
+        stack.callback(server.shutdown)
+        url="http://127.0.0.1:"+str(server.server_port)
+    pw=stack.enter_context(sync_playwright())
     browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
     for width in (360,1280):
         page = browser.new_page(viewport={"width":width,"height":800})
         page.goto(url)
-        assert page.inner_text("mark") == "ALPHA v0.2"
+        assert page.inner_text("mark") == "ALPHA v0.3"
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.set_default_timeout(4000)
+        page.wait_for_selector("#save")
+        page.select_option("#group","Baking")
+        page.fill("#entry","Rolls")
+        page.fill("#description","Four samples")
         page.click("#save")
         page.wait_for_selector("#entries button")
+        page.fill("#entry","Bread")
+        page.fill("#description","Sample loaf")
         page.fill("#tag","07002")
         page.click("#save")
         assert "already" in page.inner_text("#status")
         page.fill("#tag","07003")
+        page.select_option("#lot","4 · Rye Bread")
         page.click("#save")
         page.wait_for_function("document.querySelector('#count').innerText==='2'")
         assert '07002' in page.inner_text("#linked")
@@ -61,8 +79,46 @@ with sync_playwright() as pw:
         with download.value.path().open(encoding="utf-8-sig",newline="") as f:
             data=list(csv.DictReader(f))
             assert data[0]['entry']=='Sample correction' and data[1]['award']=='First'
+        page.click("#reports")
+        assert "1 unjudged" in page.inner_text("#totals")
+        assert page.locator("tbody tr").count()==2
+        page.click("#back")
+        page.fill("#search","07002")
+        assert page.locator("article").count()==1
+        page.get_by_role("button",name="Edit exhibitor").click()
+        page.fill("#newName","Sample B")
+        page.click("#profile button:first-of-type")
+        page.wait_for_selector("#personDialog",state="hidden")
+        page.fill("#search","Sample B")
+        assert page.locator("article").count()==2
+        page.fill("#search","07002")
+        page.get_by_role("button",name="Correct",exact=True).click()
+        page.fill("#tag","07004")
+        page.once("dialog",lambda d:d.dismiss())
+        page.click("#save")
+        assert "First" in page.inner_text("#entries")
+        page.once("dialog",lambda d:d.accept())
+        page.click("#save")
+        page.wait_for_function("document.querySelector('#status').textContent.includes('Result cleared')")
+        page.fill("#search","")
+        assert "Unjudged" in page.inner_text("article:first-child")
+        page.click("#backups summary")
+        page.once("dialog",lambda d:d.accept())
+        with page.expect_download() as archive:
+            page.click("#zip")
+        with zipfile.ZipFile(archive.value.path()) as z:
+            assert b'Sample B' in z.read('show-day-v03.csv')
         page.once("dialog",lambda d:d.accept())
         page.click("#reset")
         page.wait_for_function("document.querySelector('#count').innerText==='0'")
+        page.set_input_files("#file",{"name":"original.zip","mimeType":"application/zip","buffer":archive.value.path().read_bytes()})
+        page.once("dialog",lambda d:d.accept())
+        page.click("#restore")
+        page.wait_for_function("document.querySelector('#count').innerText==='2'")
+        page.reload()
+        page.wait_for_selector("article")
+        assert '07004' in page.inner_text("#entries") and 'Sample B' in page.inner_text("#entries")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.context.close()
         print(width,"passed")
     browser.close()

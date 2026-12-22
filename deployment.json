@@ -1,0 +1,37 @@
+{
+  "main": "server/worker.js",
+  "assets": "public",
+  "compatibility_date": "2026-01-15",
+  "environments": {
+    "staging": {
+      "worker": "showday-staging",
+      "bindings": [
+        {
+          "name": "DB",
+          "type": "d1",
+          "id": "aefe3cd4-c5dd-4da7-962f-71626ff336df"
+        },
+        {
+          "name": "ASSETS",
+          "type": "assets"
+        }
+      ],
+      "database_name": "showday-staging"
+    },
+    "production": {
+      "worker": "showday",
+      "bindings": [
+        {
+          "name": "DB",
+          "type": "d1",
+          "id": "f9d700f0-a45c-44dc-ba97-fab9fac0ed25"
+        },
+        {
+          "name": "ASSETS",
+          "type": "assets"
+        }
+      ],
+      "database_name": "showday-production"
+    }
+  }
+}
