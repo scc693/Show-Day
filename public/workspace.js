@@ -71,6 +71,7 @@ function guide(i=0){
     button('Skip',()=>tour.close(),'mint'),button(i===5?'Finish':'Next',()=>i===5?tour.close():guide(i+1)))
   if(!tour.open)tour.showModal()
 }
+help.append(el('small','Show Day v0.4.0'))
 help.prepend(button('Walkthrough',()=>guide()))
 document.body.append(header,shell,help,tour)
 export function tell(message){
@@ -99,6 +100,7 @@ export async function save(op,message='Saved',after){
 }
 function failure(e){
   if(e.status===403){
+    dirty=false
     state=null
     content.replaceChildren()
     nav.replaceChildren()
@@ -108,13 +110,28 @@ function failure(e){
   if(!state && shared) status.append(el('a','Sign in',{href:'/api/login'}))
 }
 async function load(){
-  if(store.busy || dirty && !confirm('Refresh and discard this unsaved form? Cancel to keep editing.'))return
+  const role=state?.role
+  const draft=dirty && page==='Check-in' && role && Object.fromEntries(new FormData(content.querySelector('form')))
+  if(store.busy || dirty && !draft && !confirm('Refresh and discard this unsaved form? Cancel to keep editing.'))return
   main.inert=true
   try{
     state=await store.refresh()
     dirty=false
     render()
-    tell('Refreshed')
+    tell('')
+    if(draft && state.role===role){
+      const f=content.querySelector('form')
+      for(const k of ['tag','person','fullname','address','division','group','section','sub','lot','entry','description','station','samePerson','sameClass']){
+        const input=f.elements.namedItem(k)
+        if(!input || input.readOnly || !(k in draft))continue
+        if(input.type==='checkbox')input.checked=true
+        else input.value=draft[k]
+        if(k==='person')input.oninput()
+        if(['division','group','section','sub'].includes(k) && input.onchange)input.onchange()
+      }
+      dirty=true
+      tell(state.rows.some(r=>r.tag===draft.tag)?'This tag is already saved. Compare it in Exhibits.':'Draft retained. Check the refreshed records and confirm before saving.')
+    }
   }catch(e){failure(e)}
   finally{main.inert=false}
 }
@@ -142,7 +159,7 @@ function today(s){
 }
 function render(){
   const s=state,admin=s.role==='admin',blind=s.role==='judge'
-  mode.textContent=(shared?'Shared':'Local · this browser')+' · '+s.role+' · r'+s.revision+' · '+new Date().toLocaleTimeString()
+  mode.textContent=(shared?'Shared':'Local · this browser')+' · '+(blind?'recorder':s.role)+' · r'+s.revision+' · '+new Date().toLocaleTimeString()
   const views={Today:()=>today(s)}
   if(!blind)Object.assign(views,{'Check-in':()=>checkin(s),Exhibitors:()=>records(s,true),Exhibits:()=>records(s)})
   if(admin)Object.assign(views,{Volunteers:()=>people(s,true),Judges:()=>people(s,false)})
@@ -169,6 +186,7 @@ function render(){
       button('Record as '+p.name,()=>switchTo({role:'judge',id:p.account})))]:[button('Office',()=>switchTo(office))]
   }
   nav.replaceChildren(...Object.keys(views).map(p=>button(p,()=>go(p),p===page?'active':'')))
+  nav.querySelector('.active')?.scrollIntoView({inline:'nearest',block:'nearest'})
   if(!shared)nav.append(el('a','Shared sign-in ↗',{href:'/api/login'}))
   if(!views[page])page='Today'
   content.replaceChildren(el('h1',page),...views[page]())

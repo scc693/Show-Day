@@ -62,3 +62,15 @@ input,select,.row>*{min-width:0;max-width:100%}
 .cards button{text-align:left;border-radius:16px;padding:20px}
 .cards strong{display:block;font-size:32px}
 @media(max-width:740px){.cards{grid-template-columns:1fr 1fr}.cards button{padding:14px}}
+.mint{color:var(--ink)}
+header strong{letter-spacing:-.04em}
+header span{font-variant-numeric:tabular-nums}
+.cards button{display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:8px}
+.cards button span{font-weight:600}
+nav .active{font-weight:700}
+nav button,nav a{padding-inline:14px}
+main>div>small{letter-spacing:.08em;font-size:12px;font-weight:650}
+main>div>h1{letter-spacing:-.03em}
+article{border:1px solid #e2e8dd}
+input[readonly]{color:#436257;background:#f3f7f4}
+@media(max-width:740px){nav{padding-inline:10px;gap:4px}nav button,nav a{padding-inline:12px}}

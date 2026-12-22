@@ -1,39 +1,65 @@
+"""Run only against a new loopback Worker. Never accept a target URL."""
 import csv
+import json
 import os
+import subprocess
 import sys
-from contextlib import ExitStack
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
+import time
 import zipfile
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
-with ExitStack() as stack:
-    if len(sys.argv)>1:
-        raise SystemExit("Destructive checks require a disposable loopback server")
-    else:
-        server=stack.enter_context(ThreadingHTTPServer(("127.0.0.1",0),partial(SimpleHTTPRequestHandler,directory="public")))
-        Thread(target=server.serve_forever,daemon=True).start()
-        stack.callback(server.shutdown)
-        url="http://127.0.0.1:"+str(server.server_port)
-    pw=stack.enter_context(sync_playwright())
-    browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+if len(sys.argv) != 1:
+    raise SystemExit('Disposable loopback fixtures only')
+
+
+def click(p, text):
+    p.get_by_text(text, exact=True).first.click()
+
+
+def submit(p, text):
+    with p.expect_response(lambda r: r.url.endswith('/api/desk') and r.request.method == 'POST') as response:
+        click(p, text)
+    assert response.value.ok, (text, response.value.text())
+    expect(p.locator('main')).not_to_have_attribute('inert', '')
+
+
+def fill(p, **values):
+    for k, v in values.items():
+        x = p.locator(f'[name="{k}"]').first
+        if isinstance(v, bool):
+            x.set_checked(v)
+        elif x.evaluate('e=>e.tagName') == 'SELECT':
+            x.select_option(label=v)
+        else:
+            x.fill(v)
+
+
+def intake(p):
+    click(p, 'Check-in')
+    fill(p, tag='07002', person='101', fullname='Pat Sample', address='Only office',
+         group='Sewing', section='Class 4 - Quilts', sub='D. Paper Pieced', lot='2 · Lap',
+         entry='Lap quilt', description='Private note')
+
+
+def rehearsal(browser, url):
+    errors = []
+
+    def profile(name, width=1280, path='/api/login', isolated=False):
+        headers = {'x-profile': name}
+        if isolated:
+            headers['x-isolated'] = 'yes'
+        p = browser.new_page(viewport={'width':width,'height':800}, extra_http_headers=headers,
+                             timezone_id='America/New_York')
+        p.set_default_timeout(4500)
+        p.on('pageerror', lambda e: errors.append(str(e)))
+        p.on('dialog', lambda d: d.accept('Check ribbon'))
+        p.goto(url+path)
+        p.wait_for_selector('h1')
+        return p
+
     for width in (360,1280):
-        page = browser.new_page(viewport={"width":width,"height":800})
-        page.goto(url)
-        page.set_default_timeout(5000)
-        page.click("text=Skip")
-        page.click("text=Tour")
-        for _ in range(5):
-            page.get_by_role("button", name="Next", exact=True).click()
-        page.click("text=Finish")
-        page.click("text=Support")
-        page.once("dialog",lambda d:d.accept())
-        page.click("text=Reset sample")
-        page.click("text=Volunteer view")
-        page.keyboard.press("Tab")
-        assert page.evaluate("document.activeElement !== document.body")
-        assert page.evaluate(r"""[...document.querySelectorAll('.tile')].every(t=>{
+        p = profile('office', width, '/')
+        assert p.evaluate(r"""[...document.querySelectorAll('.cards button')].every(t=>{
             const luminance=color=>color.match(/\d+/g).slice(0,3).reduce((l,n,i)=>{
                 const c=n/255
                 return l+[.2126,.7152,.0722][i]*(c<=.04045?c/12.92:((c+.055)/1.055)**2.4)
@@ -41,33 +67,23 @@ with ExitStack() as stack:
             const style=getComputedStyle(t),ratio=luminance(style.color)/luminance(style.backgroundColor)
             return Math.max(ratio,1/ratio)>=4.5
         })""")
-        assert page.locator(".tile").count()>=3
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        page.goto(url+"/?desk=1")
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        page.set_default_timeout(4000)
-        page.wait_for_selector("#save")
-        page.select_option("#group","Baking")
-        page.fill("#entry","Rolls")
-        page.fill("#description","Four samples")
-        page.click("#save")
-        page.wait_for_selector("#entries button")
-        page.fill("#entry","Bread")
-        page.fill("#description","Sample loaf")
-        page.fill("#tag","07002")
-        page.click("#save")
-        assert "already" in page.inner_text("#status")
-        page.fill("#tag","07003")
-        page.select_option("#lot","4 · Rye Bread")
-        page.click("#save")
-        page.wait_for_function("document.querySelector('#count').innerText==='2'")
-        assert '07002' in page.inner_text("#linked")
-        page.click("#blind")
-        assert 'Sample A' not in page.inner_text("body")
-        page.fill("#number","09999")
-        page.click("#lookup button:first-of-type")
-        assert not page.is_visible("#exhibit")
-        page.evaluate("""() => {
+        p.keyboard.press('Tab')
+        assert p.evaluate('document.activeElement.tagName==="BUTTON"')
+        click(p,'Help')
+        click(p,'Walkthrough')
+        click(p,'Skip')
+        click(p,'Walkthrough')
+        for _ in range(5):
+            click(p,'Next')
+        click(p,'Finish')
+        click(p,'Close')
+        intake(p)
+        click(p,'Help')
+        click(p,'Close')
+        assert p.input_value('[name=tag]')=='07002'
+        assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        p.fill('[name=tag]','')
+        p.evaluate("""() => {
           navigator.mediaDevices.getUserMedia=async()=>{
             const c=document.createElement('canvas')
             c.width=640;c.height=480
@@ -78,59 +94,152 @@ with ExitStack() as stack:
             return c.captureStream(10)
           }
         }""")
-        page.click("#start")
-        page.wait_for_function("document.querySelector('video').readyState>=2")
-        page.click("#grab")
-        page.wait_for_selector("#exhibit")
-        assert page.inner_text("#code")=="Tag 07002"
-        assert "Unjudged" in page.inner_text("#awards")
-        assert not page.locator("#awards button").count()
-        page.click("#desk")
-        page.click("#entries button >> nth=0")
-        page.fill("#entry","Sample correction")
-        page.click("#save")
-        page.wait_for_selector("text=07003 corrected.")
-        with page.expect_download() as download:
-            page.click("#export")
-        with download.value.path().open(encoding="utf-8-sig",newline="") as f:
-            data=list(csv.DictReader(f))
-            assert data[0]['entry']=='Sample correction' and data[1]['award']==''
-        page.click("#reports")
-        assert "2 unjudged" in page.inner_text("#totals")
-        assert page.locator("#tables tbody tr").count()==2
-        page.click("#back")
-        page.fill("#search","07002")
-        assert page.locator("article").count()==1
-        page.get_by_role("button",name="Edit exhibitor").click()
-        page.fill("#newName","Sample B")
-        page.click("#profile button:first-of-type")
-        page.wait_for_selector("#personDialog",state="hidden")
-        page.fill("#search","Sample B")
-        assert page.locator("article").count()==2
-        page.fill("#search","07002")
-        page.get_by_role("button",name="Correct",exact=True).click()
-        page.fill("#tag","07004")
-        page.click("#save")
-        page.wait_for_selector("text=07004 corrected.")
-        page.fill("#search","")
-        assert 'Unjudged' in page.inner_text('article:first-child')
-        page.click("#backups summary")
-        page.once("dialog",lambda d:d.accept())
-        with page.expect_download() as archive:
-            page.click("#zip")
-        with zipfile.ZipFile(archive.value.path()) as z:
-            assert b'Sample B' in z.read('show-day-v03.csv')
-        page.once("dialog",lambda d:d.accept())
-        page.click("#reset")
-        page.wait_for_function("document.querySelector('#count').innerText==='0'")
-        page.set_input_files("#file",{"name":"original.zip","mimeType":"application/zip","buffer":archive.value.path().read_bytes()})
-        page.once("dialog",lambda d:d.accept())
-        page.click("#restore")
-        page.wait_for_function("document.querySelector('#count').innerText==='2'")
-        page.reload()
-        page.wait_for_selector("article")
-        assert '07004' in page.inner_text("#entries") and 'Sample B' in page.inner_text("#entries")
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        page.context.close()
-        print(width,"passed")
-    browser.close()
+        click(p,'Scan tag')
+        p.wait_for_function("document.querySelector('video').readyState>=2")
+        click(p,'Read digits')
+        expect(p.locator('[name=tag]')).to_have_value('07002')
+        click(p,'Save & add another')
+        expect(p.locator('[name=tag]')).to_be_focused()
+        expect(p.locator('[name=tag]')).to_have_value('')
+        p.goto(url+'/?desk=1')
+        click(p,'Exhibits')
+        assert '07002' in p.inner_text('main')
+        click(p,'Correct 07002')
+        fill(p,entry='Corrected quilt')
+        click(p,'Review correction')
+        expect(p.locator('main')).to_contain_text('Corrected quilt')
+        click(p,'Backups')
+        with p.expect_download() as z:
+            click(p,'Legacy ZIP')
+        with zipfile.ZipFile(z.value.path()) as archive:
+            assert b'Corrected quilt' in archive.read('show-day-v03.csv')
+        q=profile('office',width,'/?workspace=local')
+        click(q,'Backups')
+        q.set_input_files('input[type=file]',str(z.value.path()) if z.value.path().suffix=='.zip' else
+                          {'name':'test.zip','mimeType':'application/zip','buffer':z.value.path().read_bytes()})
+        click(q,'Restore backup')
+        expect(q.locator('main')).to_contain_text('Restored')
+        p.context.close()
+        q.context.close()
+        print('Unified local UI',width,'passed',flush=True)
+
+    o=profile('office')
+    click(o,'Maps')
+    for kind,name in [('Building','Hall A'),('Table','Table 4'),('Table','Table 5'),('Booth','B2'),('Booth','B3')]:
+        fill(o,kind=kind,name=name,directions='North door')
+        if kind!='Building':
+            fill(o,parent='Hall A')
+        submit(o,'Add location')
+    click(o,'Volunteers')
+    times=dict(start='2099-08-01T10:00',end='2099-08-01T11:00')
+    for who in ('dana','sam','lee'):
+        fill(o,name=who,account=who,active=True,trained=True,group='Sewing',**times)
+        if who=='sam':
+            fill(o,start='2099-08-01T10:30')
+        submit(o,'Add staff')
+    click(o,'Judges')
+    fill(o,name='Jo Reed',group='Sewing',**times)
+    submit(o,'Add judge')
+    click(o,'Schedule')
+    fill(o,group='Sewing',section='Class 4 - Quilts',station='Table 4',
+         response='Confirmed',published=True,claimable=True,**times)
+    submit(o,'Create session')
+    click(o,'Today')
+    assert o.locator('.cards button').first.locator('strong').inner_text()=='1'
+    print('A passed',flush=True)
+    pat=profile('pat',360)
+    intake(pat)
+    fill(pat,station='Table 4')
+    submit(pat,'Review & save')
+    fill(pat,tag='07002',person='101',entry='Duplicate',description='Test')
+    click(pat,'Review & save')
+    expect(pat.locator('main')).to_contain_text('Duplicate tag')
+    assert pat.input_value('[name=tag]')=='07002'
+    start=time.monotonic()
+    click(o,'Refresh')
+    expect(o.locator('.cards button').filter(has_text='Exhibits').locator('strong')).to_have_text('1')
+    print('B passed, refresh ms',round((time.monotonic()-start)*1000),flush=True)
+    sam,dana,lee=[profile(n,360) for n in ('sam','dana','lee')]
+    for p in (sam,dana,lee):
+        click(p,'Schedule')
+        assert '10:00' in p.inner_text('main')
+    click(sam,'Claim shift')
+    expect(sam.locator('main')).to_contain_text('availability')
+    submit(dana,'Claim shift')
+    click(lee,'Claim shift')
+    expect(lee.locator('main')).to_contain_text('Another desk')
+    click(lee,'Refresh')
+    expect(lee.locator('main')).to_contain_text('1 / 1')
+    click(dana,'Judging')
+    assert 'Private note' not in dana.inner_text('body')
+    submit(dana,'Draft First')
+    submit(dana,'Read back & submit')
+    click(o,'Refresh')
+    click(o,'Books')
+    assert '07002 · Unjudged' in o.inner_text('main')
+    click(o,'Review')
+    submit(o,'Return')
+    click(dana,'Refresh')
+    submit(dana,'Draft Second')
+    submit(dana,'Read back & submit')
+    click(o,'Refresh')
+    submit(o,'Mark reviewed')
+    submit(o,'Release class')
+    click(o,'Books')
+    with o.expect_download() as report:
+        click(o,'Awards CSV')
+    with report.value.path().open(encoding='utf-8-sig') as stream:
+        rows=list(csv.DictReader(stream))
+        assert len(rows)==1 and rows[0]['award']=='Second'
+    print('C–E passed',flush=True)
+    click(o,'Maps')
+    fill(o,station='Table 5')
+    submit(o,'Preview move')
+    click(dana,'Refresh')
+    expect(dana.locator('main')).to_contain_text('Table 5')
+    click(o,'Vendors')
+    for name,response,booth,state in [('Prairie Thread','Confirmed','B2','Assigned'),('Guest','Invited','B3','Held')]:
+        fill(o,name=name,response=response,arrived=state=='Assigned')
+        submit(o,'Add vendor')
+        card=o.locator('article').filter(has_text=name)
+        fill(card,booth=booth,state=state)
+        submit_card=card.get_by_text('Save reservation',exact=True)
+        submit_card.click()
+        expect(card).to_contain_text(booth+' · '+state)
+    click(o,'Backups')
+    with o.expect_download() as backup:
+        click(o,'Full backup')
+    data=backup.value.path().read_bytes()
+    target=profile('office',isolated=True)
+    click(target,'Backups')
+    target.set_input_files('input[type=file]',{'name':'test.json','mimeType':'application/json','buffer':data})
+    submit(target,'Restore backup')
+    click(target,'Books')
+    assert '07002 · Second' in target.inner_text('main')
+    print('F–G passed, full bytes',len(data),flush=True)
+    for name in ('unknown','expired'):
+        denied=browser.new_page(extra_http_headers={'x-profile':name})
+        denied.goto(url+'/?shared=1&desk=1')
+        expect(denied.locator('body')).to_contain_text('Access denied')
+    fill(pat,tag='07005')
+    pat.route('**/api/desk',lambda r:r.abort())
+    click(pat,'Review & save')
+    expect(pat.locator('main')).to_contain_text('Outcome unknown')
+    assert pat.input_value('[name=tag]')=='07005'
+    assert pat.evaluate('indexedDB.databases().then(x=>x.length)')==0
+    pat.unroute('**/api/desk')
+    click(pat,'Refresh')
+    expect(pat.locator('main')).to_contain_text('Draft retained')
+    assert pat.input_value('[name=tag]')=='07005'
+    assert not errors, errors
+
+with subprocess.Popen(['node','tests/loopback.js'],stdout=subprocess.PIPE,text=True) as server:
+    try:
+        origin=server.stdout.readline().strip()
+        assert origin.startswith('http://127.0.0.1:')
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
+            rehearsal(browser,origin)
+            browser.close()
+    finally:
+        server.terminate()
