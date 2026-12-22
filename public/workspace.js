@@ -196,10 +196,14 @@ function render(){
   if(!views[page])page='Today'
   nav.replaceChildren(...Object.keys(views).map(p=>button(p,()=>go(p),p===page?'active':'')))
   nav.querySelector('.active')?.scrollIntoView({inline:'nearest',block:'nearest'})
-  if(!shared)nav.append(el('a','Shared sign-in ↗',{href:'/api/login'}))
+  function signIn(){
+    if(dirty && !confirm('Leave this form and sign in?'))return
+    location.assign('/api/login')
+  }
+  if(!shared)nav.append(button('Shared sign-in ↗',signIn))
   menu.replaceChildren(button('Close menu',()=>menu.close(),'gold'),...Object.keys(views).map(p=>
     button(p,()=>{menu.close();go(p)},p===page?'mint':'')))
-  if(!shared)menu.append(el('a','Shared sign-in ↗',{href:'/api/login'}))
+  if(!shared)menu.append(button('Shared sign-in ↗',signIn))
   content.replaceChildren(el('h1',page),...views[page]())
 }
 await load()

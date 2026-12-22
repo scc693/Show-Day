@@ -34,10 +34,8 @@ export function category(f,r={},lots=true){
   section.onchange=update
   division.onchange()
 }
-let reuse={}
 function entryForm(s,old){
-  const r=old||reuse
-  reuse={}
+  const r=old||{}
   const note=el('p')
   const f=form(old?'Review correction':'Review & save',(row,b)=>{
     const duplicate=s.rows.find(x=>x.tag===row.tag && x!==old)
@@ -50,10 +48,25 @@ function entryForm(s,old){
     if(!confirm([row.tag,row.person+' · '+row.fullname,row.address,row.division,row.group,row.section,row.lot,
       row.entry,row.description,station(s,row.station),clear?'Withdraw result and return to judging?':'Confirm and save?'].join('\n')))return
     const again=b===more
-    reuse=again?{station:row.station,...(row.samePerson?{person:row.person}:{}),
+    const reuse=again?{station:row.station,...(row.samePerson?{person:row.person}:{}),
       ...(row.sameClass?{division:row.division,group:row.group,section:row.section,lot:row.lot}:{})}:{}
     save({action:'save',original:old?.tag,row,station:row.station,clear},'Saved '+row.tag+' · '+station(s,row.station),
-      ()=>{if(again)document.querySelector('[name=tag]').focus()})
+      ()=>{
+        if(!again)return
+        const fields=document.querySelector('main form').elements
+        for(const [key,value] of Object.entries(reuse)){
+          const input=fields.namedItem(key)
+          if(!value)continue
+          if(key==='lot' && row.sub){
+            fields.sub.value=row.sub
+            fields.sub.onchange()
+          }
+          input.value=value
+          if(key==='person')input.oninput()
+          else input.onchange?.()
+        }
+        fields.tag.focus()
+      })
   })
   const tag=field(f,'tag','Tag','text',r.tag)
   Object.assign(tag,{pattern:'[0-9]{5}',inputMode:'numeric'})

@@ -157,3 +157,27 @@ test('late failure of full archive rolls back every collection and audit',async(
   await assert.rejects(g.run({action:'recover',archive:full(f.s)}),/late/)
   assert.deepEqual(await snapshot(g.db),before)
 })
+test('overlap blocks the same person while adjacent shifts may touch',async()=>{
+  const f=await staffed(),t=f.s.sessions[0],p=f.s.staff[2]
+  const late={start:'2099-08-01T10:30',end:'2099-08-01T12:00'}
+  await f.run({...p,action:'staff',end:late.end})
+  await f.run({action:'assign',staff:p.id,session:t.id})
+  await f.run({action:'location',kind:'Table',name:'Elsewhere'})
+  await f.run({action:'judge',name:'Other',group:'Sewing',...late})
+  const op={...t,action:'session',id:undefined,judge:f.s.judges[1].id,station:f.s.locations[1].id,...late}
+  await f.run(op)
+  const id=f.s.sessions[1].id
+  await assert.rejects(f.run({action:'assign',session:id,staff:p.id}),/Overlapping/)
+  await f.run({...op,id,start:t.end})
+  await f.run({action:'assign',session:id,staff:p.id})
+  assert.equal(f.s.seats.length,2)
+})
+test('reopening removes the official award until reviewed again',async()=>{
+  const {f,step}=await judged()
+  await assert.rejects(step('reopen',{confirm:true,reason:''}))
+  await step('reopen',{confirm:true,reason:'Review requested'})
+  const s=await snapshot(f.db)
+  assert.equal(s.rows[0].award,'')
+  assert.equal(s.decisions.at(-2).state,'Released')
+  assert.equal(s.decisions.at(-1).state,'Reopened')
+})

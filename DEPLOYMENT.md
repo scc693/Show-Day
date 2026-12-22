@@ -1,4 +1,4 @@
-# Staging and release
+# Show Day v0.4.0 staging and release
 
 The versioned deployment.json is a project manifest for the Workers API. It is not a CLI configuration. The production site must stay on its current release until staging checks pass and a release is authorized.
 
@@ -13,24 +13,26 @@ Both databases received migrations/0001_fair.sql at baseline initialization. The
 
 ## Prepare staging
 
-1. Run the test commands in README.md. Use the matching Worker, assets directory, compatibility date and bindings from deployment.json. For a fresh D1 database run the migration once and verify the exhibitors, entries and events tables plus the adult_placing index.
+1. Run the test commands in README.md. Use the matching Worker, assets directory, compatibility date and bindings from deployment.json. Before changes, record the prior Worker version, export a private backup and verify it in isolation. Verify the actual staging DB ID against deployment.json. Apply missing SQL files once in numerical order on an isolated copy first. Fresh databases start with 0001_fair.sql. Populated v0.3 copies need 0002_operations.sql, 0003_decisions.sql and 0004_vendors.sql. Inspect IDs, row counts, legacy results, numbered seats, decision versions and booth uniqueness. Stop legacy writers during cutover.
 2. Configure a dedicated Cloudflare Access application on the staging hostname, including /api/*, with a restrictive allowlist. Keep alternate and preview URLs disabled or protected. Obtain that application's audience and the account team issuer. Use separate Access audiences for staging and production.
 3. Set ACCESS_ISSUER to the HTTPS team origin ending in .cloudflareaccess.com with no trailing slash, ACCESS_AUD to the application audience, and ROLES_JSON to a secret JSON object mapping lowercase authorized email addresses to admin, desk or judge. The API denies missing configuration, unsigned requests, unknown identities, expired tokens and audience mismatches. Do not assign roles from a request body.
-4. Package server/worker.js as the main ES module with server/db.js, public/rules.js and public/catalog.js as additional JavaScript modules, preserving relative paths. Upload public/ as static assets. Include the assets completion JWT and both ASSETS and DB bindings in Worker version metadata. Keep /api/desk on the Worker and use no static SPA fallback. Set the RELEASE text binding to the Git commit SHA. GET /healthz must return HTTP 200 with that release and ok set to true. Retain all three runtime settings during uploads.
-5. Open /api/login through Access to sign in and continue to /?shared=1. The banner must show Shared, the intended role and a revision. Plain / is local practice even when a D1 binding exists. Never treat a successful local test as a shared test.
+4. Package server/worker.js as the main ES module with server/db.js, public/fair.js, public/rules.js and public/catalog.js as additional JavaScript modules, preserving relative paths. Upload public/ as static assets. Include the assets completion JWT and both ASSETS and DB bindings in Worker version metadata. Keep /api/desk on the Worker and use no static SPA fallback. Set the RELEASE text binding to the Git commit SHA. GET /healthz must return HTTP 200 with that release and ok set to true. Retain all three runtime settings during uploads.
+5. Open /api/login through Access to sign in and continue to /?shared=1. The banner must show Shared, the intended role and a revision. Plain / opens the same interface with browser-local storage. Never treat a successful local test as a shared test.
 
 ## Role checks
 
 | Role | Permissions |
 | --- | --- |
-| desk | Check in entries, edit linked exhibitor details, make safe corrections, print books and review reports |
-| judge | Read anonymized exhibits, record and clear results |
-| admin | All operations, including confirming result-clearing corrections and importing into an empty desk |
+| desk | Match and correct exhibitors, check in, mark status, print and filter records |
+| judge | Recorder account with active, trained staff link by verified Access subject. Claim eligible work and record only accepted assigned tags. Judge profiles alone grant no access. |
+| admin | Secretary, staff and schedule administration, locations, vendors, review, release, reopening and backups |
 
-Use separate signed-in test profiles. Check in two fictional entries, refresh the judge view and record a result. Verify no identity fields in the judge response. Attempt a stale update from a second device, refresh and verify the result survived. Confirm the desk cannot change an awarded class. Rehearse a backup in an empty local profile and compare counts and award totals. Verify the shared data remains unchanged.
+All shared writes use protocol 4, a same-origin JSON POST and the current revision. A single D1 batch commits the revision, changes and audit. Reload scoped data after conflict. Never retry an unknown outcome automatically. Use a new dedicated database plus `ISOLATED_RESTORE=yes` only on the isolated recovery Worker. Leave the binding unset on live systems. Validate restore limits including the 8 MiB request envelope, batch sizes, SQLite JSON operators and generated columns on real D1.
 
-A D1 batch writes a unique increasing revision before the entry updates. A conflict rolls back the batch. Events record actor subject, revision, action, time and a limited summary. They do not preserve complete before-images of every field. Data refresh is manual. Confirm that the target account's D1 query limits accommodate the planned restore size.
+## Staging gate
 
-## Release and rollback
+Run the A–G checks in [the ledger](docs/v0.4-progress.md) through Access with synthetic accounts on an iPhone and office laptop. Verify assets and SHA, failed login, paused access, privacy of recorder JSON, competing claims, lost responses, stale updates, printouts and restore reconciliation. Never run the loopback smoke harness against hosted data. Record timing, revisions, archive bytes and any discrepancies. Health alone is insufficient.
 
-After staging acceptance, record the previous Worker version and take a verified full manual backup. Publish the tested revision using production bindings, its own Access application and role settings. Verify HTTPS at showday.clearteck.org, test both modes and record the Worker version with the Git commit. A rollback restores the previous Worker version only. Never drop tables or overwrite records as part of a Worker rollback. If reverting to the static v0.2 application, keep v0.3 data isolated and avoid opening the same local practice profile with both versions.
+## Promotion and recovery
+
+Require separate approval after staging acceptance. Record the previous Worker version, tested SHA, production bindings and a verified private backup. Confirm release, schema, sign-in and role permissions after promotion. The v0.3 Worker can bypass review and cannot safely write this schema. Keep it offline. Use a compatible forward fix or recover into an isolated replacement and revalidate access before switching. Never drop tables or overwrite the live dataset during rollback.

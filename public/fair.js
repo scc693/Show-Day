@@ -74,6 +74,8 @@ export function transition(state,actor,op){
       break
     case 'save': {
       const old=s.rows.find(r=>r.tag===op.original)
+      if(old && old.person===op.row?.person)
+        check(old.fullname===op.row.fullname && old.address===op.row.address,'Edit linked details in Exhibitors.')
       const next=apply(s.rows,op,actor.role)
       const row=next[0],station=op.station===undefined?old?.station||null:op.station||null
       check(!station || find(s.locations,station)?.kind==='Table','Choose an exhibit table.')

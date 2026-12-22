@@ -1,28 +1,29 @@
-# Show Day · Alpha v0.3
+# Show Day v0.4.0
 
-Benewah County Fair indoor Open Class practice desk. Use synthetic records only. This baseline brings check-in, exhibitor management, judging, books, CSV reports, manual backups and a role-restricted shared API into one release. Publishing the static folder alone enables local practice only.
+Benewah County Fair · Indoor Open Class. Local release candidate for synthetic rehearsals. Live use is on hold pending staging and device verification.
 
-## Run a practice desk
+## Open Show Day
 
-From the repository root, run `python3 -m http.server 8000 --bind 127.0.0.1 --directory public` and open [the local desk](http://127.0.0.1:8000/). Use HTTP on localhost or HTTPS. Opening the HTML file directly will prevent module loading.
+Run `python3 -m http.server 8000 --bind 127.0.0.1 --directory public` and open [Show Day](http://127.0.0.1:8000/). The same interface handles check-in, judging, office work and hall operations. Help includes a six-step walkthrough. The old `/?desk=1` and `/?workspace=local` bookmarks open this interface too.
 
-1. Use fictional exhibitor 101. Select Adult → Baking → Class 6 - Pies → 1 · Apple. Fill the entry and description with anonymous details, then save tag 07002.
-2. Enter another item under 07003. Use Edit exhibitor to fix the name or address across all linked tags.
-3. Open Judging and type 07002, or center its five printed digits in the camera guide. Check the displayed tag. Tapping an award saves it immediately. Clear reopens judging. Camera recognition compares a local crop to digit templates. Use manual lookup whenever uncertain.
-4. Correct the description and confirm the award stays. Change the class, tag, lot, division or exhibitor number and cancel the warning to retain the original. Confirming as admin clears the result and sends the exhibit back for judging.
-5. Filter the desk by search, department or result. Books & awards prints the filtered entry book and shows results by class. Clear filters before running whole-fair totals. Report CSVs omit names and addresses but include exhibitor numbers and free text.
-6. Open Backup & restore and save a private ZIP or full CSV. Rehearse restoration in a fresh browser profile before any reset.
+Local records stay in IndexedDB on this browser origin. Close old tabs first. The upgrade preserves existing desk data and marks previous awards as legacy. The former tutorial sample is no longer used. Local role preview is a simulation and gives no shared permissions.
 
-The local desk uses IndexedDB on one browser origin and retains v0.2 practice records under Legacy Open and Junior. Close old v0.2 tabs before opening v0.3. Old clients don't check revisions. Other tabs and shared desks require manual refresh. A stale save is rejected. Record any unsaved changes before refreshing.
+On a configured Worker, use **Shared sign-in** through `/api/login` to open `/?shared=1`. Shared takes priority over every local flag. The static development server has no Access login or shared API. Refresh manually to see another device's saves. If a response is lost, refresh and check for the tag before resubmitting. Refresh retains a new check-in draft. Other unsaved forms ask before discarding changes.
 
-## Manual backup and recovery
+## Run a rehearsal
 
-Both backup buttons include **all** entries, names, addresses, five-digit tags, linked exhibitor numbers, categories and results, regardless of filters. The ZIP is unencrypted and contains one UTF-8 CSV named show-day-v03.csv. Store it privately. Keep the original file. Spreadsheet programs may remove leading zeros.
+1. In Maps add Hall A and Table 4. In Volunteers add a trained, active recorder with a unique Access subject ID. Use an invented ID locally. Add a qualified judge in Judges. Give both full availability in fair time.
+2. In Schedule select Adult → Sewing → Class 4 - Quilts, the table and judge. Set one seat and a confirmed judge response. Publish and enable claims or assign a recorder.
+3. In Check-in enter exhibitor 101 and tag 07002. Choose the same class, Section D. Paper Pieced, Lot 2 · Lap and Table 4. Verify the matched identity. Use Exhibitors for person corrections and Exhibits for individual records.
+4. Use the assigned recorder profile, or Role preview locally. Claim the shift if needed. In Judging scan or enter the tag, draft a choice, and read it back before submission. The camera processes digits on the device.
+5. In Review return a mistake with a reason. Have the recorder draft and confirm again. Mark decisions reviewed, verify totals and release the class. Missing entries block release. Withdrawn entries remain listed. Books includes only published or legacy awards in its totals. Clear filters for whole-fair reports.
+6. Use Maps to preview station moves. Vendors manages booth holds, assignments and arrivals separately. In Backups save a full copy. Verify it in a fresh browser profile.
 
-- Import the unmodified Show Day ZIP or its full CSV. If a ZIP has been repacked, extract its CSV first. Reports and legacy exports lack required information.
-- Review counts, then confirm the restore on an empty desk. Validate the entry count, results and a few leading-zero tags. Nonempty restores, duplicate tags, invalid categories, inconsistent exhibitor details and damaged ZIPs are rejected before the data changes.
-- The limit is 2,500 entries and 6 MiB per backup. Only local practice has a reset button. Shared restores require an admin and an empty database. For incident recovery, restore to an empty replacement environment and verify before switching.
-- This is a current-record backup. It excludes event history, permissions and deployment configuration. There is no scheduled backup or remote file storage.
+## Backups
+
+Keep unencrypted files private. The v0.4 JSON archive includes the exhibit book, staff, judges, sessions, seats, settings, locations, decision history, vendors, reservations and operation history. Authentication settings, active logins and staff account links are excluded. Revalidate identities and reactivate staff after recovery. Legacy CSV and ZIP files with `show-day-v03.csv` carry only the exhibit book and results. Spreadsheet software may strip leading zeros. Keep the original.
+
+Restoration requires an empty target. Shared recovery additionally requires admin access and the isolated restore binding described in [DEPLOYMENT.md](DEPLOYMENT.md). Limits are 2,500 entries and 6 MiB per archive. A local reset clears the entire workspace. There is no automatic backup.
 
 ## Catalog and judging assumptions
 
@@ -30,15 +31,19 @@ The [linked schedule](https://github.com/BenewahCountyFair/Benewah-County-Fairbo
 
 - 946 selectable combinations include class-only entries, split flower sections, photography divisions, quilting sections and shared knitting lots. Repeated list numbers in youth photography were normalized to 1–18. Confirm the printed book, including Hobbies classes 8 and 9, both labeled Greeting Cards in the source.
 - Adult American judging allows one each of First, Second and Third per displayed department and class, and at most two placements per exhibitor in that class. No award is a completed decision. Youth Danish judging allows repeated Blue, Red and White and one entry per exhibitor per displayed category. The antler category limit is also enforced.
-- Estimated premiums assume $3/$2/$1 for the three colors or adult places. Confirm competitive grouping, category limits, ages, eligibility, special departmental rules, photo sizes, grand awards and payout policy with the superintendent before official use. Legacy samples contribute no dollars. Livestock, 4-H, booths and payment processing are outside this indoor baseline.
-- Practice data stays visible to the local browser user. Local judging hides identity visually. The shared judge API omits name, address and exhibitor number. Keep entry text anonymous in both modes.
+- Estimated premiums assume $3/$2/$1 for the three colors or adult places. Confirm competitive grouping, category limits, ages, eligibility, special departmental rules, photo sizes, grand awards and payout policy with the superintendent before official use. Legacy samples contribute no dollars. Livestock, 4-H and payment processing are outside this indoor baseline.
 
-## Shared deployment
+## Local verification
 
-See [deployment guide](DEPLOYMENT.md). This branch does not deploy automatically. The static desk opens by default. When the Worker and Access policy are configured, open `/?shared=1`. A failed shared request never falls back to local writes.
+Run from the repository root with Node 24 and Python 3.12.
 
-## Tests
+```sh
+node --test tests/*.test.js
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m playwright install chromium
+.venv/bin/python smoke.py
+git diff --check
+```
 
-Run `node --test tests/*.test.js` on Node 24. These tests use built-in SQLite, the same migration and SQL as D1, and generated test identities. No account credentials are needed.
-
-With Python 3.12 in a virtual environment, run `python -m pip install -r requirements.txt`, `python -m playwright install chromium` and `python smoke.py`. The script starts a temporary HTTP server and exercises Chromium at 360 and 1280 pixels with simulated camera video. Set CHROMIUM to a browser executable if needed. An optional URL argument selects an isolated practice page on a deployed build. Do not point this test at a shared desk.
+The browser suite starts an ephemeral loopback Worker harness with synthetic Access identities, SQLite and a separate recovery database. It refuses external target URLs. See the [release ledger](docs/v0.4-progress.md) for evidence and open decisions.

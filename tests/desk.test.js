@@ -112,6 +112,13 @@ test('shared API fails closed and accepts signed Access roles only',async t=>{
     return new Request(url,{method:op?'POST':'GET',headers:{Origin:new URL(url).origin,'Content-Type':'application/json','Cf-Access-Jwt-Assertion':msg+'.'+Buffer.from(sig).toString('base64url')},body:op?JSON.stringify(op):undefined})
   }
   await change(env.DB,desk,{...save(base),revision:0})
+  env.ROLES_JSON='{"judge@example.org":"desk"}'
+  for(const [extra,status] of [[{},409],[{protocol:4,actor:'office'},403],[{protocol:4,revision:0},409]]){
+    const response=await worker.fetch(await request({},{...save(second),revision:1,...extra}),env)
+    assert.equal(response.status,status)
+  }
+  assert.equal((await snapshot(env.DB)).revision,1)
+  env.ROLES_JSON='{"judge@example.org":"judge"}'
   const signIn=await worker.fetch(new Request('https://test.example/api/login',await request()),env)
   assert.equal(signIn.status,303)
   assert.equal(signIn.headers.get('Location'),'/?shared=1')
