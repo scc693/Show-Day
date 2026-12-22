@@ -83,3 +83,6 @@ input[readonly]{color:#436257;background:#f3f7f4}
   header strong{font-size:19px}
   header button{font-size:14px;padding-inline:9px}
 }
+.save-state{order:6;grid-column:1/-1;overflow-wrap:anywhere}
+header span:empty{display:none}
+@media print{.save-state{display:none}}

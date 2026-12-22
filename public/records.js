@@ -1,5 +1,5 @@
 import {scanner} from './camera.js'
-import {el,button,form,field,box,title,select,save,tell} from './workspace.js'
+import {el,button,form,field,box,title,select,save,tell,review} from './workspace.js'
 import {catalogFor,identity} from './rules.js'
 import {find,latest} from './fair.js'
 
@@ -41,9 +41,10 @@ function entryForm(s,old){
     const duplicate=s.rows.find(x=>x.tag===row.tag && x!==old)
     if(duplicate){
       note.replaceChildren('Tag already checked in. ',button('View '+row.tag,()=>alert(details(s,duplicate))))
+      review('save',f)
       return tell('Duplicate tag. Check the existing record below.')
     }
-    const clear=!!(old && (old.award || latest(s,old.id)) &&
+    const clear=!!(old && s.role==='admin' && (old.award || latest(s,old.id)) &&
       (identity.some(k=>old[k]!==row[k]) || old.station!==(row.station||null)))
     if(!confirm([row.tag,row.person+' · '+row.fullname,row.address,row.division,row.group,row.section,row.lot,
       row.entry,row.description,station(s,row.station),clear?'Withdraw result and return to judging?':'Confirm and save?'].join('\n')))return
@@ -68,6 +69,7 @@ function entryForm(s,old){
         fields.tag.focus()
       })
   })
+  f.dataset.action='save'
   const tag=field(f,'tag','Tag','text',r.tag)
   Object.assign(tag,{pattern:'[0-9]{5}',inputMode:'numeric'})
   const person=field(f,'person','Exhibitor number','text',r.person)
@@ -115,6 +117,8 @@ export function records(s,people=false){
       return box(title('#'+r.person+' · '+r.fullname),s.rows.filter(x=>x.person===r.person).map(x=>x.tag).join(', '),f)
     }
     const item=box(el('p',details(s,r)))
+    item.dataset.action='save'
+    item.dataset.target=r.tag
     item.append(button('Correct '+r.tag,()=>item.replaceChildren(entryForm(s,r)),'mint'))
     const f=form('Change status',data=>save({action:'status',id:r.id,...data}))
     field(f,'status','Status',['Present','Missing','Withdrawn'],r.status)

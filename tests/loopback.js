@@ -5,7 +5,7 @@ import {database} from './database.js'
 import worker from '../server/worker.js'
 
 const DB=database(),isolated=database()
-const roles={office:'admin',pat:'desk',dana:'judge',lee:'judge',sam:'judge',expired:'desk'}
+const roles={office:'admin',pat:'desk',alex:'desk',dana:'judge',lee:'judge',sam:'judge',expired:'desk'}
 const env={DB,ACCESS_AUD:'test',ACCESS_ISSUER:'https://test.cloudflareaccess.com',
   ROLES_JSON:JSON.stringify(Object.fromEntries(Object.entries(roles).map(([k,v])=>[k+'@example.org',v])))}
 const key=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify'])

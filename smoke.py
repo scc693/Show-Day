@@ -107,6 +107,7 @@ def rehearsal(browser, url):
         click(p,'Correct 07002')
         fill(p,entry='Corrected quilt')
         click(p,'Review correction')
+        expect(p.locator('main')).to_contain_text('Saved 07002')
         expect(p.locator('main')).to_contain_text('Corrected quilt')
         click(p,'Backups')
         with p.expect_download() as z:
@@ -118,6 +119,7 @@ def rehearsal(browser, url):
         q.set_input_files('input[type=file]',str(z.value.path()) if z.value.path().suffix=='.zip' else
                           {'name':'test.zip','mimeType':'application/zip','buffer':z.value.path().read_bytes()})
         click(q,'Restore backup')
+        expect(q.locator('[role=status]')).to_contain_text('Restored')
         expect(q.locator('main')).to_contain_text('Restored')
         p.context.close()
         q.context.close()
@@ -168,9 +170,61 @@ def rehearsal(browser, url):
     assert o.locator('.cards button').first.locator('strong').inner_text()=='1'
     print('A passed',flush=True)
     pat=profile('pat',360)
+    rival=profile('alex',360)
+    intake(rival)
     intake(pat)
     fill(pat,station='Table 4')
-    submit(pat,'Review & save')
+    expect(pat.locator('header')).to_contain_text('Draft')
+    committed=[]
+    def drop(route):
+        response=route.fetch()
+        assert response.ok
+        assert 'decisions' not in response.json()
+        assert len(response.json()['rows'])==1
+        committed.append(response.json()['ack'])
+        route.abort()
+    pat.route('**/api/desk',drop,times=1)
+    click(pat,'Review & save')
+    expect(pat.locator('header')).to_contain_text('Checking save')
+    assert 'Saved' not in pat.inner_text('header')
+    assert pat.input_value('[name=tag]')=='07002'
+    stored=pat.evaluate('JSON.stringify(localStorage)')
+    assert committed[0]['operationId'] in stored
+    assert all(x not in stored for x in ('Pat Sample','Only office','Private note','07002'))
+    click(rival,'Review & save')
+    expect(rival.locator('header')).to_contain_text('Needs review')
+    assert rival.input_value('[name=tag]')=='07002'
+    other=profile('office')
+    before=other.evaluate("fetch('/api/desk').then(r=>r.json())")
+    assert len(before['rows'])==1 and before['rows'][0]['tag']=='07002'
+    assert len([x for x in before['history'] if x['action']=='save'])==1
+    assert 'receipts' not in before
+    click(other,'Maps')
+    fill(other,kind='Building',name='Hall B',directions='South')
+    submit(other,'Add location')
+    # Same browser storage, different signed subject, then reopen as Pat.
+    pat.set_extra_http_headers({'x-profile':'alex'})
+    pat.reload()
+    pat.wait_for_selector('h1')
+    assert 'Saved' not in pat.inner_text('header')
+    pat.set_extra_http_headers({'x-profile':'pat'})
+    with pat.expect_response('**/api/receipt') as found:
+        pat.reload()
+    assert found.value.json()['ack']==committed[0]
+    assert 'decisions' not in found.value.json()
+    assert found.value.json()['revision']>committed[0]['revision']
+    assert found.value.headers['cache-control']=='private, no-store'
+    stamp=pat.evaluate('''a=>new Date(a.time).toLocaleString('en-US',
+        {timeZone:'America/Los_Angeles',timeZoneName:'short'})''',committed[0])
+    expect(pat.locator('header')).to_contain_text('Saved · '+stamp)
+    assert pat.evaluate('localStorage.length')==0
+    print('Lost response confirmed after account switch, restart and later write',flush=True)
+    click(pat,'Exhibits')
+    click(pat,'Correct 07002')
+    fill(pat,description='Updated private note')
+    submit(pat,'Review correction')
+    expect(pat.locator('main')).to_contain_text('Updated private note')
+    click(pat,'Check-in')
     fill(pat,tag='07002',person='101',entry='Duplicate',description='Test')
     click(pat,'Review & save')
     expect(pat.locator('main')).to_contain_text('Duplicate tag')
@@ -191,7 +245,7 @@ def rehearsal(browser, url):
     click(lee,'Refresh')
     expect(lee.locator('main')).to_contain_text('1 / 1')
     click(dana,'Judging')
-    assert 'Private note' not in dana.inner_text('body')
+    assert 'private note' not in dana.inner_text('body').lower()
     submit(dana,'Draft First')
     submit(dana,'Read back & submit')
     click(o,'Refresh')
@@ -242,7 +296,12 @@ def rehearsal(browser, url):
         denied=browser.new_page(extra_http_headers={'x-profile':name})
         denied.goto(url+'/?shared=1&desk=1')
         expect(denied.locator('body')).to_contain_text('Access denied')
+    click(pat,'Refresh')
+    expect(pat.locator('main')).to_contain_text('Tag found')
     fill(pat,tag='07005')
+    attempts=[]
+    pat.on('request',lambda r: attempts.append(r.post_data_json['operationId'])
+           if r.url.endswith('/api/desk') and r.method=='POST' else None)
     pat.route('**/api/desk',lambda r:r.abort())
     click(pat,'Review & save')
     expect(pat.locator('main')).to_contain_text('Outcome unknown')
@@ -252,6 +311,39 @@ def rehearsal(browser, url):
     click(pat,'Refresh')
     expect(pat.locator('main')).to_contain_text('Draft retained')
     assert pat.input_value('[name=tag]')=='07005'
+    expect(pat.locator('header')).to_contain_text('Paper log required')
+    assert 'Saved' not in pat.inner_text('header')
+    assert len(attempts)==1
+    fill(pat,description='Changed intent')
+    click(pat,'Review & save')
+    expect(pat.locator('header')).to_contain_text('Needs review')
+    assert len(attempts)==1
+    fill(pat,description='Test')
+    submit(pat,'Review & save')
+    assert attempts==[attempts[0]]*2
+    click(o,'Refresh')
+    expect(o.locator('main')).not_to_have_attribute('inert','')
+    editor=profile('pat')
+    click(editor,'Exhibits')
+    click(editor,'Correct 07002')
+    editor.locator('form:has([name=tag]) [name=tag]').fill('07009')
+    click(editor,'Review correction')
+    expect(editor.locator('main')).to_contain_text('administrator')
+    click(o,'Exhibits')
+    click(o,'Correct 07002')
+    o.locator('form:has([name=tag]) [name=tag]').fill('07009')
+    submit(o,'Review correction')
+    expect(o.locator('main')).to_contain_text('07009')
+    blocked=profile('alex',360)
+    click(blocked,'Check-in')
+    fill(blocked,tag='08000',person='101',entry='Other',description='Test')
+    blocked.evaluate('() => {Storage.prototype.setItem=()=>{throw Error()}}')
+    posts=[]
+    blocked.on('request',lambda r: posts.append(r.url) if r.method=='POST' else None)
+    click(blocked,'Review & save')
+    expect(blocked.locator('header')).to_contain_text('Paper log required')
+    assert not posts
+    print('Blocked send, same-ID retry, protected edit and storage fallback passed',flush=True)
     assert not errors, errors
 
 with subprocess.Popen(['node','tests/loopback.js'],stdout=subprocess.PIPE,text=True) as server:

@@ -1,7 +1,7 @@
 import {DatabaseSync} from 'node:sqlite'
 import {readFileSync} from 'node:fs'
 export function migrate(d){
-  for(const name of ['0002_operations','0003_decisions','0004_vendors'])d.exec(readFileSync('migrations/'+name+'.sql','utf8'))
+  for(const name of ['0002_operations','0003_decisions','0004_vendors','0005_receipts'])d.exec(readFileSync('migrations/'+name+'.sql','utf8'))
 }
 export function database(upgrade=true){
   const d=new DatabaseSync(':memory:')

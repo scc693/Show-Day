@@ -11,6 +11,8 @@ export function decisions(s){
     const card=box(title(r.tag+' · '+(r.award||d?.state||r.status)),
       el('p',[r.division,r.group,r.section,r.lot,station(s,r.station)].join(' · ')))
     const act=(action,data={})=>save({action,id:r.id,version,...data})
+    card.dataset.action='release'
+    card.dataset.target=r.id
     if(r.status!=='Present')return card
     if(d && d.state!=='Reopened')card.append(el('p',d.choice+' · v'+version+' '+(d.reason||'')))
     if(office){

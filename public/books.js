@@ -12,7 +12,7 @@ function download(name,content){
 }
 export function backups(s,shared){
   const file=el('input','',{type:'file',accept:'.csv,.zip,.json',ariaLabel:'Backup file'})
-  const card=box(title('Private backups'),el('p','Unencrypted. Store privately. Full backups include all records and history. Restored staff must be linked and activated again.'),
+  const card=box(title('Private backups'),el('p','Unencrypted. Store privately. Keep full JSON for records and application history. Receipts and sign-in settings are separate. Restored staff must be linked and activated again.'),
     button('Full backup',()=>{
       try{
         const data=full(s)

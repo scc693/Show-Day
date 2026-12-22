@@ -176,3 +176,20 @@ test('populated migration retains legacy award, tag, ordering and stable ID',asy
   await change(db,admin,{...save({...old,tag:'07003'},old.tag),clear:true,revision:0})
   assert.equal((await snapshot(db)).rows[0].id,old.id)
 })
+
+import {readFileSync} from 'node:fs'
+test('health rejects each partial upgrade and missing integrity objects',async()=>{
+  const DB=database(false)
+  const probe=async status=>assert.equal((await worker.fetch(new Request('https://test.example/healthz'),{DB})).status,status)
+  for(const migration of ['0002_operations','0003_decisions','0004_vendors','0005_receipts']){
+    await probe(503)
+    DB.d.exec(readFileSync('migrations/'+migration+'.sql','utf8'))
+  }
+  await probe(200)
+  DB.d.exec('DROP TABLE receipts')
+  await probe(503)
+  const complete=database()
+  assert.equal((await worker.fetch(new Request('https://test.example/healthz'),{DB:complete})).status,200)
+  complete.d.exec('DROP INDEX occupied')
+  assert.equal((await worker.fetch(new Request('https://test.example/healthz'),{DB:complete})).status,503)
+})

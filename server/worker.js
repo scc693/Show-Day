@@ -1,5 +1,5 @@
-import {snapshot,change,visible,Conflict,Invalid} from './db.js'
-import {rights,Denied} from '../public/fair.js'
+import {sharedDesk,Conflict,Invalid} from './db.js'
+import {tables,rights,Denied} from '../public/fair.js'
 
 const send=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
 const decode=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))
@@ -37,8 +37,22 @@ export default {
     if(url.pathname==='/healthz') {
       if(request.method!=='GET') return send({error:'Unsupported method.'},405)
       try {
-        // Resolve the live joins and the revision table without returning fair data.
-        await env.DB.prepare('SELECT e.id,e.station, p.person, v.revision FROM entries e JOIN exhibitors p USING(person) CROSS JOIN events v LIMIT 0').all()
+        const required={
+          table:['entries','exhibitors','events','receipts','fair_generation',...tables],
+          index:['by_exhibitor','adult_placing','stable_entry','linked_account','numbered','one_seat','decision_version','occupied','placed'],
+          trigger:['require_id','immutable_id']
+        }
+        const [schema,generation]=await env.DB.batch([
+          env.DB.prepare('SELECT type,name FROM sqlite_master'),
+          env.DB.prepare('SELECT length(generation) AS size FROM fair_generation WHERE singleton=1'),
+          env.DB.prepare('SELECT operationId,revision,scope,action,target,fingerprint,time,zone FROM receipts LIMIT 0'),
+          env.DB.prepare('SELECT e.id,e.station,e.status,e.reason,e.origin,p.person,v.revision FROM entries e JOIN exhibitors p USING(person) CROSS JOIN events v LIMIT 0'),
+          ...tables.map(k=>env.DB.prepare('SELECT id,data FROM '+k+' LIMIT 0'))
+        ])
+        if(generation.results[0]?.size!==32)return send({ok:false},503)
+        for(const [type,names] of Object.entries(required)){
+          if(names.some(name=>!schema.results.some(r=>r.type===type && r.name===name)))return send({ok:false},503)
+        }
         return send({ok:true,release:env.RELEASE||'local'})
       } catch {
         return send({ok:false},503)
@@ -46,14 +60,15 @@ export default {
     }
     if(!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request)
     const login=url.pathname==='/api/login' && request.method==='GET'
-    if(!login && url.pathname!=='/api/desk') return send({error:'Unknown route.'},404)
+    const lookup=url.pathname==='/api/receipt'
+    if(!login && !lookup && url.pathname!=='/api/desk') return send({error:'Unknown route.'},404)
     if(!env.DB || !env.ACCESS_AUD || !env.ACCESS_ISSUER || !env.ROLES_JSON)
       return send({error:'Shared desk is not configured.'},503)
     const actor=await authenticate(request,env).catch(()=>null)
     if(!actor) return send({error:'Sign in through Access with an assigned fair role.'},403)
     if(login) return new Response(null,{status:303,headers:{Location:'/?shared=1','Cache-Control':'no-store'}})
     try {
-      if(request.method==='GET') return send(visible(await snapshot(env.DB),actor))
+      if(!lookup && request.method==='GET') return send(await sharedDesk(env.DB,actor,url.origin))
       if(request.method!=='POST') return send({error:'Unsupported method.'},405)
       if(request.headers.get('Origin')!==url.origin || request.headers.get('Content-Type')!=='application/json')
         return send({error:'Use the Show Day form.'},403)
@@ -63,9 +78,8 @@ export default {
       if(body.byteLength>limit) return send({error:'Request too large.'},413)
       const op=JSON.parse(new TextDecoder().decode(body))
       if(!op || typeof op.action!=='string' || !rights[actor.role]?.includes(op.action)) return send({error:'Not authorized.'},403)
-      if(op.protocol!==4) return send({error:'Reload Show Day v0.4.'},409)
       if(['recover','restore'].includes(op.action) && env.ISOLATED_RESTORE!=='yes') return send({error:'Restore requires an isolated target.'},403)
-      return send(visible(await change(env.DB,actor,op),actor))
+      return send(await sharedDesk(env.DB,actor,url.origin,op,lookup))
     } catch(e) {
       if(e instanceof Denied) return send({error:e.message},403)
       if(e instanceof Conflict) return send({error:e.message},409)

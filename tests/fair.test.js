@@ -52,7 +52,7 @@ test('numbered seat race, partial availability, paused account and anonymous que
   await change(f.db,admin,{...p,action:'staff',active:false,revision:s.revision})
   const paused=await snapshot(f.db); assert.throws(()=>visible(paused,actor))
 })
-async function judged(){
+async function judged(release=true){
   const f=await staffed(),session=f.s.sessions[0].id
   await f.run({action:'claim',session},dana)
   const step=(action,data={},actor=admin,r=f.s.rows[0])=>f.run({action,id:r.id,version:f.s.decisions.findLast(d=>d.exhibit===r.id)?.version||0,...data},actor)
@@ -66,7 +66,7 @@ async function judged(){
   await step('return',{reason:'Correction'})
   await submit('Second')
   await step('review')
-  await step('release',{confirm:true})
+  if(release)await step('release',{confirm:true})
   return {f,step,session}
 }
 test('fresh read-back, release, atomic duplicate placing and corrected ID',async()=>{
@@ -180,4 +180,113 @@ test('reopening removes the official award until reviewed again',async()=>{
   assert.equal(s.rows[0].award,'')
   assert.equal(s.decisions.at(-2).state,'Released')
   assert.equal(s.decisions.at(-1).state,'Reopened')
+})
+
+import {sharedDesk,Conflict,Invalid} from '../server/db.js'
+import {Denied} from '../public/fair.js'
+import {fingerprint} from '../public/operations.js'
+
+const pat={id:'pat',role:'desk'},alex={id:'alex',role:'desk'}
+const desk=(db,actor,op,lookup)=>sharedDesk(db,actor,'https://test.example',op,lookup)
+async function intent(db,actor,data){
+  const {scope,generation,revision}=await desk(db,actor)
+  return {protocol:5,scope,generation,revision,operationId:crypto.randomUUID(),...data}
+}
+async function lookup(db,actor,op){
+  const {protocol,scope,generation,operationId,action}=op
+  return desk(db,actor,{protocol,scope,generation,operationId,action,fingerprint:await fingerprint(op)},true)
+}
+test('concurrent same operation, stale receipt, changed intent, competing desk and isolated restore',async()=>{
+  const db=database(),op=await intent(db,pat,{action:'save',row:quilt})
+  const other=await intent(db,alex,{action:'save',row:quilt})
+  assert.equal((await lookup(db,pat,op)).ack,null)
+  await assert.rejects(desk(db,pat,{...op,operationId:undefined}),Invalid)
+  await assert.rejects(desk(db,pat,{...op,protocol:4}),Conflict)
+  // Hold both after reading r0 so the loser takes the uniqueness path.
+  const batch=db.batch.bind(db),gate=Promise.withResolvers()
+  let reads=0
+  db.batch=async statements=>{
+    const result=await batch(statements)
+    if(statements[0].sql.startsWith('SELECT') && ++reads<=2){
+      if(reads===2)gate.resolve()
+      await gate.promise
+    }
+    return result
+  }
+  const [a,b]=await Promise.all([desk(db,pat,op),desk(db,pat,op)])
+  assert.deepEqual(a.ack,b.ack)
+  await assert.rejects(desk(db,alex,other),Conflict)
+  await assert.rejects(desk(db,alex,{...other,revision:1}),/already/)
+  await assert.rejects(desk(db,alex,{...op,scope:other.scope}),Denied)
+  await assert.rejects(lookup(db,alex,{...op,scope:other.scope}),Denied)
+  await assert.rejects(desk(db,pat,{...op,row:{...quilt,description:'Changed'}}),Conflict)
+  await change(db,admin,{revision:1,action:'zone',zone:'America/New_York'})
+  const retry=await desk(db,pat,{...op,row:Object.fromEntries(Object.entries(quilt).reverse())})
+  assert.equal(retry.revision,2)
+  assert.deepEqual(retry.ack,a.ack)
+  assert.deepEqual((await lookup(db,pat,op)).ack,a.ack)
+  assert.equal(a.ack.zone,'America/Los_Angeles')
+  assert.ok(!('decisions' in retry))
+  const s=await snapshot(db)
+  assert.equal(s.rows.length,1)
+  assert.equal(s.rows[0].tag,'07002')
+  assert.equal(s.history.filter(x=>x.action==='save').length,1)
+  assert.equal(s.history[0].time,a.ack.time)
+  assert.equal(db.d.prepare("SELECT count(*) n FROM events WHERE action='save'").get().n,1)
+  const receipts=db.d.prepare('SELECT * FROM receipts').all()
+  assert.equal(receipts.length,1)
+  assert.doesNotMatch(JSON.stringify(receipts),/Private|Here|Pat|07002/)
+  const archive=full(s),g=fixture()
+  assert.ok(!JSON.stringify(archive).includes(op.operationId))
+  await g.run({action:'recover',archive})
+  await assert.rejects(lookup(g.db,pat,op),/Recovery target/)
+  await assert.rejects(desk(g.db,pat,op),/Recovery target/)
+  assert.equal(g.db.d.prepare('SELECT count(*) n FROM receipts').get().n,0)
+})
+test('receipt insertion failure rolls back the event, entry, person and history',async()=>{
+  const db=database(),op=await intent(db,pat,{action:'save',row:quilt})
+  db.d.exec("CREATE TRIGGER fail BEFORE INSERT ON receipts BEGIN SELECT RAISE(ABORT,'late'); END;")
+  await assert.rejects(desk(db,pat,op),/late/)
+  for(const table of ['receipts','events','entries','exhibitors','history'])
+    assert.equal(db.d.prepare('SELECT count(*) n FROM '+table).get().n,0)
+})
+test('claim retry requires current staff access and an accepted, retained seat',async()=>{
+  const {db,s}=await staffed(),session=s.sessions[0].id,lee={...dana,id:'lee'}
+  const op=await intent(db,dana,{action:'claim',session})
+  const competing=await intent(db,lee,{action:'claim',session})
+  const first=await desk(db,dana,op)
+  assert.deepEqual((await desk(db,dana,op)).ack,first.ack)
+  await assert.rejects(desk(db,lee,competing),Conflict)
+  await assert.rejects(desk(db,lee,{...competing,revision:first.revision}),/full/)
+  const p=s.staff[0]
+  await change(db,admin,{...p,action:'staff',active:false,revision:first.revision})
+  await assert.rejects(lookup(db,dana,op),Denied)
+  await assert.rejects(desk(db,dana,op),Denied)
+  const active=await change(db,admin,{...p,action:'staff',revision:first.revision+1})
+  const id=active.seats[0].id
+  await change(db,admin,{action:'handoff',id,staff:s.staff[2].id,revision:active.revision})
+  await change(db,lee,{action:'takeover',id,revision:active.revision+1})
+  await assert.rejects(lookup(db,dana,op),Denied)
+})
+test('reservation retry and competing B2 requests retain one winner',async()=>{
+  const f=fixture()
+  await f.run({action:'location',name:'B2',kind:'Booth'})
+  for(const name of ['One','Two'])await f.run({action:'vendor',name,response:'Confirmed'})
+  const {db,s}=f,actors=[admin,{...admin,id:'second'}]
+  const ops=await Promise.all(actors.map((a,i)=>intent(db,a,{action:'reserve',booth:s.locations[0].id,vendor:s.vendors[i].id,state:'Assigned'})))
+  const results=await Promise.allSettled(actors.map((a,i)=>desk(db,a,ops[i])))
+  assert.equal(results.filter(x=>x.status==='fulfilled').length,1)
+  const i=results.findIndex(x=>x.status==='fulfilled')
+  assert.deepEqual((await desk(db,actors[i],ops[i])).ack,results[i].value.ack)
+  await assert.rejects(desk(db,actors[1-i],{...ops[1-i],revision:s.revision+1}),/reserved/)
+  assert.equal((await snapshot(db)).reservations.length,1)
+})
+test('release retry cannot add decision versions or disclose results after demotion',async()=>{
+  const {f}=await judged(false),{db,s}=f
+  const op=await intent(db,admin,{action:'release',id:s.rows[0].id,version:s.decisions.at(-1).version,confirm:true})
+  const first=await desk(db,admin,op)
+  assert.equal(first.rows[0].award,'Second')
+  assert.deepEqual((await desk(db,admin,op)).ack,first.ack)
+  assert.equal((await snapshot(db)).decisions.length,s.decisions.length+1)
+  await assert.rejects(lookup(db,{...admin,role:'desk'},op),Denied)
 })

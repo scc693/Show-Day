@@ -8,7 +8,9 @@ Run `python3 -m http.server 8000 --bind 127.0.0.1 --directory public` and open [
 
 Local records stay in IndexedDB on this browser origin. Close old tabs first. The upgrade preserves existing desk data and marks previous awards as legacy. The former tutorial sample is no longer used. Local role preview is a simulation and gives no shared permissions.
 
-On a configured Worker, use **Shared sign-in** through `/api/login` to open `/?shared=1`. Shared takes priority over every local flag. The static development server has no Access login or shared API. Refresh manually to see another device's saves. If a response is lost, refresh and check for the tag before resubmitting. Refresh retains a new check-in draft. Other unsaved forms ask before discarding changes.
+On a configured Worker, use **Shared sign-in** through `/api/login` to open `/?shared=1`. Shared takes priority over every local flag. The static development server has no Access login or shared API. Refresh manually to see another device's saves. For shared check-in, shift claims, reservations and class release, wait for **Saved** with the original server time in the fair zone. **Checking save** means the outcome is unknown. Refresh or reopen under the same account on the same device to check the operation. A matching tag alone cannot confirm your save. Refresh retains a new check-in draft in the open page. Other unsaved forms ask before discarding changes.
+
+For **Needs review**, compare the refreshed record with the office before proceeding. For **Paper log required**, use a numbered sheet, record the action and time, and have the office reconcile before re-entry. Do not clear browser storage or resubmit uncertain work from a second device. Only use Office reconciliation after the office has accounted for the operation. This clears a device reference and writes nothing to the shared book. See [readiness and limitations](docs/readiness-progress.md).
 
 ## Run a rehearsal
 
@@ -21,7 +23,7 @@ On a configured Worker, use **Shared sign-in** through `/api/login` to open `/?s
 
 ## Backups
 
-Keep unencrypted files private. The v0.4 JSON archive includes the exhibit book, staff, judges, sessions, seats, settings, locations, decision history, vendors, reservations and operation history. Authentication settings, active logins and staff account links are excluded. Revalidate identities and reactivate staff after recovery. Legacy CSV and ZIP files with `show-day-v03.csv` carry only the exhibit book and results. Spreadsheet software may strip leading zeros. Keep the original.
+Keep unencrypted files private. Retain the **full JSON**, including potentially identifying history, for recovery. The v0.4 JSON archive includes the exhibit book, staff, judges, sessions, seats, settings, locations, decision history, vendors, reservations and operation history. Authentication settings, active logins, staff account links, SQL events and operation receipts are excluded. Revalidate identities and reactivate staff after recovery. Legacy CSV and ZIP files with `show-day-v03.csv` carry only the exhibit book and results. Spreadsheet software may strip leading zeros. Keep the original.
 
 Restoration requires an empty target. Shared recovery additionally requires admin access and the isolated restore binding described in [DEPLOYMENT.md](DEPLOYMENT.md). Limits are 2,500 entries and 6 MiB per archive. A local reset clears the entire workspace. There is no automatic backup.
 

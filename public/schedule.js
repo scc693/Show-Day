@@ -67,6 +67,8 @@ export function schedule(s,mine=false){
     const seats=s.seats.filter(a=>a.session===t.id)
     const c=box(title(summary(s,t)),(t.filled??seats.length)+' / '+t.capacity+' seats')
     c.dataset.start=t.start
+    c.dataset.action='claim'
+    c.dataset.target=t.id
     if(admin){
       for(const a of seats){
         const who=find(s.staff,a.staff)

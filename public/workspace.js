@@ -9,6 +9,7 @@ import {createStore} from './store.js'
 const shared=new URLSearchParams(location.search).has('shared')
 const office={role:'admin',id:'practice'}
 let actor=office,store=createStore(shared,actor),state,page='Today',dirty=false
+let editedAfterSend=false
 export function el(tag,text,attrs={}) {
   return Object.assign(document.createElement(tag),{textContent:text??''},attrs)
 }
@@ -43,17 +44,46 @@ export function form(label,submit){
     for(const c of f.querySelectorAll('[type=checkbox]')) data[c.name]=c.checked
     submit(data,e.submitter)
   }
-  f.oninput=()=>dirty=true
+  f.oninput=()=>{
+    dirty=true
+    editedAfterSend=true
+    if(shared && !store.unresolved){
+      status.textContent=''
+      progress('Draft',f.dataset.action||page,f)
+    }
+  }
   if(label) f.append(el('button',label,{type:'submit'}))
   return f
 }
 const main=el('main'),nav=el('nav'),header=el('header'),shell=el('div','',{className:'shell'})
 const status=el('p','',{role:'status'}),content=el('div'),mode=el('span')
+let lastControl
+// Touch browsers do not always focus a tapped button.
+for(const event of ['click','submit'])main.addEventListener(event,e=>{
+  lastControl=e.target.closest('form,article')
+},true)
 const help=el('dialog')
 help.append(title('Office help'),el('p','Missing a section? Check division and class. Quilts have a separate section. Ask the office before substituting a lot.'),
   el('p','Claims need training, availability and a confirmed judge. Ask the secretary to check conflicts.'),
-  el('p','Unsure whether a save worked? Refresh and look up the tag before retrying. Contact the fair office if still unsure.'),button('Close',()=>help.close()))
+  el('p','Refresh to check an uncertain save. If unresolved, use a numbered paper log and ask the office to reconcile it before re-entry.'),button('Close',()=>help.close()))
 header.append(el('strong','Show Day'),mode,button('Refresh',()=>load()),button('Help',()=>help.showModal()))
+const indicator=el('span','',{'ariaLive':'polite'})
+const nearby=el('strong','',{className:'save-state'})
+header.append(indicator)
+const labels={save:'Check-in / correction',claim:'Shift claim',reserve:'Booth reservation',release:'Class release'}
+function progress(stage,action,container){
+  indicator.textContent=nearby.textContent=stage ? (labels[action]||action)+' · '+stage : ''
+  nearby.remove()
+  if(stage && container)container.append(nearby)
+}
+function confirmation(ack,op){
+  const time=new Date(ack.time).toLocaleString('en-US',{timeZone:ack.zone,timeZoneName:'short'})
+  const target=op && (op.vendor||op.session||op.id||op.original||'')
+  const card=op && [...content.querySelectorAll('[data-action]')].find(x=>
+    x.dataset.action===ack.action && (x.dataset.target||'')===target)
+  progress('Saved · '+time,ack.action,card)
+  return time
+}
 main.append(status,content)
 shell.append(nav,main)
 const tour=el('dialog')
@@ -86,25 +116,33 @@ export function go(next){
   dirty=false
   page=next
   tell('')
+  if(!store.unresolved)progress('')
   render()
 }
 export async function save(op,message='Saved',after){
   if(store.busy)return
+  const control=lastControl?.isConnected?lastControl:document.activeElement.closest('form,article')
+  editedAfterSend=false
+  if(shared)progress('Sending',op.action,control)
   main.inert=true
   try {
     state=await store.submit(op)
     dirty=false
     render()
-    tell(message+' · '+new Date().toLocaleTimeString())
+    tell(message+' · '+(shared?confirmation(store.ack,op):new Date().toLocaleTimeString()))
     main.inert=false
     after?.()
-  } catch(e){failure(e)}
+  } catch(e){
+    if(shared && e.status!==403)progress(e.stage||'Needs review',op.action,control)
+    failure(e)
+  }
   finally {main.inert=false}
 }
 function failure(e){
   if(e.status===403){
     dirty=false
     state=null
+    progress('')
     content.replaceChildren()
     nav.replaceChildren()
     menu.replaceChildren()
@@ -115,7 +153,7 @@ function failure(e){
   if(!state && shared) status.append(el('a','Sign in',{href:'/api/login'}))
 }
 async function load(){
-  const role=state?.role
+  const role=state?.role,scope=state?.scope
   const draft=dirty && page==='Check-in' && role && Object.fromEntries(new FormData(content.querySelector('form')))
   if(store.busy || dirty && !draft && !confirm('Refresh and discard this unsaved form? Cancel to keep editing.'))return
   main.inert=true
@@ -124,7 +162,11 @@ async function load(){
     dirty=false
     render()
     tell('')
-    if(draft && state.role===role){
+    progress('')
+    if(store.ack){
+      tell('Saved · '+confirmation(store.ack))
+    }
+    if(draft && state.role===role && state.scope===scope && (!store.ack || editedAfterSend)){
       const f=content.querySelector('form')
       for(const k of ['tag','person','fullname','address','division','group','section','sub','lot','entry','description','station','samePerson','sameClass']){
         const input=f.elements.namedItem(k)
@@ -135,7 +177,21 @@ async function load(){
         if(['division','group','section','sub'].includes(k) && input.onchange)input.onchange()
       }
       dirty=true
-      tell(state.rows.some(r=>r.tag===draft.tag)?'This tag is already saved. Compare it in Exhibits.':'Draft retained. Check the refreshed records and confirm before saving.')
+      if(shared)progress('Draft','save',f)
+      const note=state.rows.some(r=>r.tag===draft.tag)?'Tag found. Compare it in Exhibits before continuing.':'Draft retained. Check the refreshed records and confirm before saving.'
+      tell((store.ack?status.textContent+' · ':'')+note)
+    }
+    if(store.notice){
+      progress(store.notice.stage,store.notice.action,content.querySelector('form'))
+      tell((dirty?'Draft retained. ':'')+store.notice.message)
+      if(store.unresolved)status.append(button('Office reconciliation',()=>{
+        if(!confirm('Only after office reconciliation on a numbered sheet. Clear this device reference without resending or confirming the save?'))return
+        try{
+          store.reconcile()
+          progress('')
+          tell('Reference cleared. Refresh before any new entry.')
+        }catch(e){failure(e)}
+      }))
     }
   }catch(e){failure(e)}
   finally{main.inert=false}
@@ -166,7 +222,7 @@ function today(s){
 }
 function render(){
   const s=state,admin=s.role==='admin',blind=s.role==='judge'
-  mode.textContent=(shared?'Shared':'Local · this browser')+' · '+(blind?'recorder':s.role)+' · r'+s.revision+' · '+new Date().toLocaleTimeString()
+  mode.textContent=(shared?'Shared':'Local · this browser')+' · '+(blind?'recorder':s.role)+' · r'+s.revision
   const views={Today:()=>today(s)}
   if(!blind)Object.assign(views,{'Check-in':()=>checkin(s),Exhibitors:()=>records(s,true),Exhibits:()=>records(s)})
   if(admin)Object.assign(views,{Volunteers:()=>people(s,true),Judges:()=>people(s,false)})
@@ -206,4 +262,11 @@ function render(){
   if(!shared)menu.append(button('Shared sign-in ↗',signIn))
   content.replaceChildren(el('h1',page),...views[page]())
 }
+if(shared)window.addEventListener('online',()=>{
+  if(store.unresolved && !store.busy)load()
+})
 await load()
+
+export function review(action,form){
+  if(shared && !store.unresolved)progress('Needs review',action,form)
+}

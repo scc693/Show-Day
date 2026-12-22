@@ -49,6 +49,8 @@ export function vendors(s){
     const c=box(title(v.name||'New vendor'),f)
     if(v.id){
       const g=form('Save reservation',data=>save({action:'reserve',vendor:v.id,...data}))
+      g.dataset.action='reserve'
+      g.dataset.target=v.id
       field(g,'booth','Booth',options(s.locations.filter(x=>x.kind==='Booth')),b?.booth)
       field(g,'state','Reservation',['Held','Assigned','Available'],b?.state)
       c.append(el('p',[v.response,v.arrived?'Arrived':'',b?station(s,b.booth)+' · '+b.state:'Unplaced',v.space,v.power,v.setup].filter(Boolean).join(' · ')),g)

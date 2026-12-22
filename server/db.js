@@ -1,24 +1,99 @@
-import {tables,transition,visible,Denied} from '../public/fair.js'
+import {digest,fingerprint,protectedActions} from '../public/operations.js'
+import {tables,transition,visible,Denied,rights,zone,find} from '../public/fair.js'
 export {visible}
 export class Conflict extends Error {}
 export class Invalid extends Error {}
 
 export async function snapshot(db){
+  return (await read(db)).state
+}
+
+// Read current access, fair generation and any receipt in one transaction.
+async function read(db,operationId){
   const [head,data,...collections]=await db.batch([
     db.prepare('SELECT coalesce(max(revision),0) AS revision FROM events'),
     db.prepare('SELECT id,station,status,reason,origin,tag,division,dept AS "group",class_name AS section,lot,entry,description,person,fullname,address,award FROM entries JOIN exhibitors USING(person) ORDER BY position DESC, tag'),
-    ...tables.map(k=>db.prepare('SELECT data FROM '+k+' ORDER BY rowid'))
+    ...tables.map(k=>db.prepare('SELECT data FROM '+k+' ORDER BY rowid')),
+    db.prepare('SELECT generation FROM fair_generation WHERE singleton=1'),
+    db.prepare('SELECT * FROM receipts WHERE operationId=?').bind(operationId||'')
   ])
-  return {revision:head.results[0].revision,rows:data.results,...Object.fromEntries(tables.map((k,i)=>
+  const receipt=collections.pop().results[0]
+  const {generation}=collections.pop().results[0]
+  const state={revision:head.results[0].revision,rows:data.results,...Object.fromEntries(tables.map((k,i)=>
     [k,collections[i].results.map(r=>JSON.parse(r.data))]))}
+  return {state,receipt,generation}
 }
 function changed(before,after){
   const old=new Map(before.map(x=>[x.id,JSON.stringify(x)]))
   return after.filter(x=>old.get(x.id)!==JSON.stringify(x))
 }
+function acknowledgment({operationId,action,fingerprint,revision,time,zone}){
+  return {operationId,action,fingerprint,revision,time,zone}
+}
+function authorizeReceipt(state,actor,receipt,scope,action,hash){
+  visible(state,actor)
+  if(receipt.scope!==scope || !rights[actor.role].includes(receipt.action))
+    throw new Denied('Receipt unavailable.')
+  if(receipt.action==='claim'){
+    const seat=find(state.seats,receipt.target)
+    const session=find(state.sessions,seat?.session)
+    if(!seat?.accepted || session?.response!=='Confirmed' || session.cancelled || find(state.staff,seat.staff)?.account!==actor.id)
+      throw new Denied('Assignment changed.')
+  }
+  if(receipt.action!==action || receipt.fingerprint!==hash)
+    throw new Conflict('Operation details changed. Review before starting a new save.')
+  return acknowledgment(receipt)
+}
+
+// HTTP entry point. A new database must never accept an old unresolved intent.
+export async function sharedDesk(db,actor,origin,op,lookup=false){
+  const scope=await digest(['benewah-2026',origin,actor.id,actor.role])
+  if(op){
+    if(!rights[actor.role].includes(op.action) || ['actor','actorId','role'].some(k=>k in op))
+      throw new Denied('Not authorized.')
+    if(op.protocol!==5)throw new Conflict('Reload Show Day before saving.')
+    if(op.scope!==scope)throw new Denied('Sign-in changed. Reload Show Day.')
+    if(typeof op.operationId!=='string' || op.operationId===op.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(op.operationId))
+      throw new Invalid('Missing or invalid operation ID.')
+    if(lookup && !protectedActions.includes(op.action))throw new Invalid('No receipt for this action.')
+  }
+  const durable=op && protectedActions.includes(op.action)
+  const hash=durable && (lookup?op.fingerprint:await fingerprint(op))
+  const {state,receipt,generation}=await read(db,op?.operationId)
+  const view=s=>({...visible(s,actor),scope,generation})
+  const current=view(state)
+  if(!op)return current
+  if(op.generation!==generation)throw new Conflict('Recovery target changed. Request office reconciliation.')
+  if(receipt){
+    const ack=authorizeReceipt(state,actor,receipt,scope,op.action,hash)
+    return {...current,ack}
+  }
+  if(lookup)return {...current,ack:null}
+  try{
+    const next=await commit(db,actor,op,state,durable?hash:null)
+    const ack={operationId:op.operationId,action:op.action,revision:next.revision,
+      time:next.history.at(-1).time,zone:zone(next)}
+    if(durable)ack.fingerprint=hash
+    return {...view(next),ack}
+  }catch(e){
+    if(durable && e instanceof Conflict){
+      const winner=await read(db,op.operationId)
+      if(winner.receipt && winner.generation===generation){
+        const ack=authorizeReceipt(winner.state,actor,winner.receipt,scope,op.action,hash)
+        return {...view(winner.state),ack}
+      }
+    }
+    throw e
+  }
+}
+
+// Low-level transition helper for local SQLite fixtures.
 export async function change(db,actor,op){
   const before=await snapshot(db)
   visible(before,actor)
+  return commit(db,actor,op,before)
+}
+async function commit(db,actor,op,before,hash){
   if(op.revision!==before.revision) throw new Conflict('Another desk saved changes. Refresh and review.')
   let s
   try {s=transition(before,actor,op)} catch(e){
@@ -46,9 +121,16 @@ export async function change(db,actor,op){
     cols.slice(1,-1).map(k=>k+'=excluded.'+k),rows.map((r,i)=>({...r,position:s.revision*10000-i})))
   if(op.original)batch.push(db.prepare('DELETE FROM exhibitors WHERE NOT EXISTS(SELECT 1 FROM entries WHERE entries.person=exhibitors.person)'))
   for(const k of tables.slice(1)) persist(k)
+  if(hash){
+    // Stable exhibit/seat ID, booth ID or class release anchor. The hash
+    // binds all other target details, including original tag and version.
+    const target=op.action==='reserve'?op.booth:op.action==='release'?op.id:event.affected
+    batch.push(db.prepare('INSERT INTO receipts(operationId,revision,scope,action,target,fingerprint,time,zone) VALUES(?,?,?,?,?,?,?,?)')
+      .bind(op.operationId,s.revision,op.scope,op.action,target,hash,event.time,zone(s)))
+  }
   try {await db.batch(batch)}
   catch(e){
-    if(/UNIQUE constraint failed: events.revision/.test(String(e))) throw new Conflict('Desk changed. Refresh and review.')
+    if(/UNIQUE constraint failed: (events\.revision|receipts\.)/.test(String(e))) throw new Conflict('Desk changed. Refresh and review.')
     throw e
   }
   return s
