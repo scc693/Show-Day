@@ -1,3 +1,4 @@
+import {maps,vendors} from './hall.js'
 import {decisions} from './judging.js'
 import {people,schedule} from './schedule.js'
 import {records,checkin} from './records.js'
@@ -122,6 +123,8 @@ function render(){
   if(!blind)Object.assign(views,{'Check-in':()=>checkin(s),Exhibitors:()=>records(s,true),Exhibits:()=>records(s)})
   if(admin)Object.assign(views,{Volunteers:()=>people(s,true),Judges:()=>people(s,false)})
   if(admin || blind)views.Schedule=()=>schedule(s)
+  views.Maps=()=>maps(s)
+  if(admin)views.Vendors=()=>vendors(s)
   if(admin || blind)views[admin?'Review':'Judging']=()=>decisions(s)
   if(blind)views['My shifts']=()=>schedule(s,true)
   if(!shared && (admin || blind)){

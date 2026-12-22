@@ -45,3 +45,16 @@ video{width:100%;max-height:45vh}
 nav button::after{content:' ›';float:right}
 :focus-visible{outline:3px solid #b47800;outline-offset:3px}
 @media(max-width:740px){nav button::after{float:none}nav{scrollbar-width:thin}header button,header a{padding:10px}main{padding:16px}}
+main{width:100%;min-width:0;max-width:1120px;overflow-wrap:anywhere}
+main>div,form,article{display:grid;gap:16px;min-width:0;grid-template-columns:minmax(0,1fr)}
+article>*+*,h1{margin:0}
+form{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));align-items:end}
+form button[type=submit]{order:5}
+button{min-height:44px}
+[role=status]:not(:empty){background:var(--gold);padding:12px;border-radius:10px;margin-bottom:18px}
+input,select,.row>*{min-width:0;max-width:100%}
+[hidden]{display:none!important}
+@media print{header,nav,form,button,[role=status],input,select{display:none!important}.shell{display:block}article{break-inside:avoid;padding:8px;border-bottom:1px solid}}
+.agenda{display:grid;gap:16px;min-width:0}
+.timetable{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.timetable form,.timetable details{display:none}

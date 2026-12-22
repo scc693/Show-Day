@@ -87,3 +87,21 @@ test('fresh read-back, release, atomic duplicate placing and corrected ID',async
   assert.equal(corrected.award,'')
   assert.equal(f.s.decisions.at(-1).state,'Reopened')
 })
+async function hall(){
+  const {f}=await judged()
+  for(const name of ['Table 5','B2','B3'])await f.run({action:'location',name,kind:name.startsWith('B')?'Booth':'Table'})
+  await f.run({action:'move',id:f.s.sessions[0].id,station:f.s.locations[1].id,confirm:true})
+  for(const name of ['Prairie Thread','Other'])await f.run({action:'vendor',name,response:name==='Other'?'Invited':'Confirmed',arrived:name!=='Other'})
+  for(const i of [0,1])await f.run({action:'reserve',vendor:f.s.vendors[i].id,booth:f.s.locations[2+i].id,state:i?'Held':'Assigned'})
+  return f
+}
+test('atomic move and independent vendor reservation',async()=>{
+  const f=await hall()
+  await assert.rejects(f.run({action:'reserve',vendor:f.s.vendors[1].id,booth:f.s.locations[2].id,state:'Held'}),/reserved/)
+  const s=await snapshot(f.db)
+  assert.equal(s.sessions[0].station,s.rows[0].station)
+  assert.equal(s.rows[0].award,'Second')
+  assert.equal(s.seats.length,1)
+  assert.equal(s.reservations.length,2)
+  assert.equal(s.vendors[1].response,'Invited')
+})

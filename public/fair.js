@@ -223,6 +223,38 @@ export function transition(state,actor,op){
       }
       break
     }
+    case 'move': {
+      const t=find(s.sessions,id)
+      check(t && op.confirm===true && !t.cancelled,'Preview and confirm this move.')
+      const rows=s.rows.filter(r=>matches(r,t))
+      check(!s.sessions.some(x=>x.id!==id && !x.cancelled && scope(x)===scope(t) && [op.station,t.station].includes(x.station)),
+        'Another session shares this class and station.')
+      const from=t.station
+      t.station=op.station
+      schedule(s,t)
+      for(const r of rows)r.station=t.station
+      affected={session:t.id,from,to:t.station,entries:rows.map(r=>r.id)}
+      break
+    }
+    case 'vendor': {
+      const {name,contact,space,power,setup,followup,response}=op
+      named(name)
+      check(['Invited','Confirmed','Cancelled'].includes(response),'Invalid response.')
+      if(response!=='Confirmed')s.reservations=s.reservations.filter(x=>x.vendor!==id || response==='Invited' && x.state==='Held')
+      put('vendors',{name,contact,space,power,setup,followup,response,arrived:op.arrived===true})
+      break
+    }
+    case 'reserve': {
+      const {booth,vendor,state}=op,v=find(s.vendors,vendor)
+      check(v && v.response!=='Cancelled' && find(s.locations,booth)?.kind==='Booth','Check booth and vendor.')
+      check(['Held','Assigned','Available'].includes(state),'Invalid reservation.')
+      check(state!=='Assigned' || v.response==='Confirmed','Confirm the vendor first.')
+      check(!s.reservations.some(x=>x.booth===booth && x.vendor!==vendor),'Booth already reserved.')
+      s.reservations=s.reservations.filter(x=>x.vendor!==vendor)
+      affected={vendor,booth,state}
+      if(state!=='Available')s.reservations.push({id:uid(),vendor,booth,state})
+      break
+    }
     default: throw Error('Unknown operation.')
   }
   validate(s.rows)
