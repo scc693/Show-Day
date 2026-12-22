@@ -74,3 +74,12 @@ main>div>h1{letter-spacing:-.03em}
 article{border:1px solid #e2e8dd}
 input[readonly]{color:#436257;background:#f3f7f4}
 @media(max-width:740px){nav{padding-inline:10px;gap:4px}nav button,nav a{padding-inline:12px}}
+.menu-toggle{display:none}
+.menu[open]{display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr));width:94vw;padding:14px}
+.menu>*{margin:0;padding:10px;font-size:14px;text-align:center}
+@media(max-width:740px){
+  .menu-toggle{display:block}
+  header{gap:6px}
+  header strong{font-size:19px}
+  header button{font-size:14px;padding-inline:9px}
+}

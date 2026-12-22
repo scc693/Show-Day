@@ -73,7 +73,10 @@ function guide(i=0){
 }
 help.append(el('small','Show Day v0.4.0'))
 help.prepend(button('Walkthrough',()=>guide()))
-document.body.append(header,shell,help,tour)
+const menu=el('dialog','',{className:'menu'})
+const openMenu=button('Menu',()=>menu.showModal(),'menu-toggle')
+header.insertBefore(openMenu,mode)
+document.body.append(header,shell,help,tour,menu)
 export function tell(message){
   status.textContent=message
   if(message) status.scrollIntoView({block:'nearest'})
@@ -104,6 +107,8 @@ function failure(e){
     state=null
     content.replaceChildren()
     nav.replaceChildren()
+    menu.replaceChildren()
+    menu.close()
     mode.textContent='Access denied'
   }
   tell(e.message)
@@ -150,9 +155,11 @@ function today(s){
     card('Review','Submitted',s.rows.filter(r=>latest(s,r.id)?.state==='Submitted').length,true)
     card('Vendors','Confirmed without booth',s.vendors.filter(v=>v.response==='Confirmed' && !s.reservations.some(b=>b.vendor===v.id && b.state==='Assigned')).length,true)
   }
+  if(blind)card('Schedule','Open shifts',s.sessions.filter(t=>t.published && t.claimable && !t.cancelled && t.response==='Confirmed' && t.filled<t.capacity).length)
   if(blind)card('My shifts','Confirmed shifts',s.seats.filter(a=>a.accepted && !find(s.sessions,a.session).cancelled).length)
   card(blind?'Judging':'Exhibits',blind?'Assigned tags':'Exhibits',s.rows.length)
   if(!blind)card('Exhibits','Missing or unplaced',s.rows.filter(r=>r.status==='Missing'||r.status==='Present' && !r.station).length,true)
+  if(admin)card('Review','Awaiting release',s.rows.filter(r=>r.status==='Present' && !r.award).length)
   if(admin)card('Books','Released results',s.rows.filter(r=>r.award).length)
   return [el('small','BENEWAH COUNTY FAIR · INDOOR OPEN CLASS'),button(blind?'Open judging ›':'Check in an exhibit ›',()=>go(blind?'Judging':'Check-in')),cards,
     ...(admin && !s.locations.length?[box(title('Set up the hall'),el('p','Add a table to connect entries, judging and shifts.'),button('Open maps ›',()=>go('Maps')))]:[])]
@@ -180,15 +187,19 @@ function render(){
       state=null
       content.replaceChildren()
       nav.replaceChildren()
+      menu.replaceChildren()
       await load()
     }
     views['Role preview']=()=>admin?[el('p','Local simulation only. Add an active, trained volunteer with a subject ID first.'),...s.staff.filter(p=>p.active && p.trained && p.account).map(p=>
       button('Record as '+p.name,()=>switchTo({role:'judge',id:p.account})))]:[button('Office',()=>switchTo(office))]
   }
+  if(!views[page])page='Today'
   nav.replaceChildren(...Object.keys(views).map(p=>button(p,()=>go(p),p===page?'active':'')))
   nav.querySelector('.active')?.scrollIntoView({inline:'nearest',block:'nearest'})
   if(!shared)nav.append(el('a','Shared sign-in ↗',{href:'/api/login'}))
-  if(!views[page])page='Today'
+  menu.replaceChildren(button('Close menu',()=>menu.close(),'gold'),...Object.keys(views).map(p=>
+    button(p,()=>{menu.close();go(p)},p===page?'mint':'')))
+  if(!shared)menu.append(el('a','Shared sign-in ↗',{href:'/api/login'}))
   content.replaceChildren(el('h1',page),...views[page]())
 }
 await load()

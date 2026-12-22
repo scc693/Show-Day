@@ -60,7 +60,7 @@ function pick(row) {
   return Object.fromEntries(fields.map(k=>[k,row[k]]))
 }
 export function allowed(role,action) {
-  const rights={admin:['save','person','award','restore'],desk:['save','person'],judge:['award']}
+  const rights={admin:['save','person','restore'],desk:['save','person'],judge:[]}
   return Object.hasOwn(rights,role) && rights[role].includes(action)
 }
 // Use the same transitions at the desk and on the server. Never accept an
@@ -80,9 +80,6 @@ export function apply(rows,op,role) {
     case 'person':
       check(rows.some(r=>r.person===op.person),'Unknown exhibitor.')
       return validate(rows.map(r=>r.person===op.person ? {...r,fullname:op.fullname,address:op.address}:r))
-    case 'award':
-      check(old,'Tag missing. Refresh first.')
-      return validate(rows.map(r=>r===old ? {...r,award:op.award}:r))
     case 'restore':
       check(!rows.length,'Restore requires an empty desk. Existing entries are protected.')
       check(Array.isArray(op.rows) && op.rows.length>0,'Empty backup.')

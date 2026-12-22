@@ -123,6 +123,26 @@ def rehearsal(browser, url):
         q.context.close()
         print('Unified local UI',width,'passed',flush=True)
 
+    # Upgrade the real v1 object-store layout in a fresh browser profile.
+    old=browser.new_page()
+    old.goto(url+'/workspace.css')
+    old.evaluate('''() => new Promise((resolve,reject)=>{
+        const q=indexedDB.open('showday-practice',1)
+        q.onupgradeneeded=()=>{
+          const s=q.result.createObjectStore('fair')
+          s.put([{tag:'00123',person:'0001',fullname:'Legacy',address:'Here',division:'Open',
+            group:'01 · Horticulture',section:'Vegetables',lot:'01 · Carrots',entry:'Carrot',description:'Sample',award:'First'}],'benewah')
+          s.put(9,'revision')
+        }
+        q.onsuccess=()=>{q.result.close();resolve()}
+        q.onerror=reject
+    })''')
+    old.goto(url+'/')
+    click(old,'Books')
+    expect(old.locator('main')).to_contain_text('00123 · First')
+    expect(old.locator('header')).to_contain_text('r9')
+    old.context.close()
+
     o=profile('office')
     click(o,'Maps')
     for kind,name in [('Building','Hall A'),('Table','Table 4'),('Table','Table 5'),('Booth','B2'),('Booth','B3')]:
@@ -191,6 +211,7 @@ def rehearsal(browser, url):
     with report.value.path().open(encoding='utf-8-sig') as stream:
         rows=list(csv.DictReader(stream))
         assert len(rows)==1 and rows[0]['award']=='Second'
+        assert 'fullname' not in rows[0] and 'address' not in rows[0]
     print('C–E passed',flush=True)
     click(o,'Maps')
     fill(o,station='Table 5')

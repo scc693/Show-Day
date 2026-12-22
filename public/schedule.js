@@ -68,12 +68,21 @@ export function schedule(s,mine=false){
     const c=box(title(summary(s,t)),(t.filled??seats.length)+' / '+t.capacity+' seats')
     c.dataset.start=t.start
     if(admin){
-      for(const a of seats)c.append(el('p','#'+a.number+' · '+find(s.staff,a.staff).name+(a.accepted?'':' · Needs acceptance')))
+      for(const a of seats){
+        const who=find(s.staff,a.staff)
+        c.append(el('p','#'+a.number+' · '+who.name+(!who.active?' · Paused':a.accepted?'':' · Needs acceptance')+
+          (a.next?' · Awaiting '+find(s.staff,a.next).name:'')))
+        const handoff=form('Offer handoff',data=>save({action:'handoff',id:a.id,...data}))
+        field(handoff,'staff','Replacement',options(s.staff.filter(p=>p.active && p.trained && p.id!==a.staff)))
+        c.append(handoff)
+      }
       const details=el('details')
       details.append(el('summary','Edit session'),edit(t))
       c.append(assign(s,t),details)
     }else if(!t.cancelled){
-      if(!seats.length && t.filled<t.capacity && t.claimable && t.response==='Confirmed')
+      const offer=s.offers.find(a=>a.session===t.id)
+      if(offer)c.append(button('Accept handoff',()=>save({action:'takeover',id:offer.id})))
+      else if(!seats.length && t.filled<t.capacity && t.claimable && t.response==='Confirmed')
         c.append(button('Claim shift',()=>save({action:'claim',session:t.id})))
       else if(seats.length && !seats[0].accepted)c.append(button('Accept new time',()=>save({action:'accept',session:t.id})))
     }

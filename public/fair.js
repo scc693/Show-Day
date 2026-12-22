@@ -15,7 +15,7 @@ function permit(ok){
 function member(s,actor){
   const p=s.staff.find(x=>x.account===actor.id)
   if(p) permit(p.active && (!p.expiry || p.expiry>=fairNow(s)))
-  if(actor.role==='judge') permit(p?.trained)
+  if(actor.role==='judge') permit(p?.trained===true)
   return p
 }
 export const zone=s=>s.settings[0]?.zone||'America/Los_Angeles'
@@ -30,8 +30,9 @@ export function visible(s,actor){
   const common={role,revision,locations,settings}
   if(role==='desk') return {...common,rows:s.rows}
   permit(role==='judge')
-  const seats=s.seats.filter(a=>a.staff===p.id)
-  const sessions=s.sessions.filter(t=>t.published || seats.some(a=>a.session===t.id)).map(t=>({
+  const seats=s.seats.filter(a=>a.staff===p.id).map(({session,number,accepted})=>({session,number,accepted}))
+  const offers=s.seats.filter(a=>a.next===p.id).map(({id,session})=>({id,session}))
+  const sessions=s.sessions.filter(t=>t.published || offers.some(a=>a.session===t.id) || seats.some(a=>a.session===t.id)).map(t=>({
     ...t,judgeName:find(s.judges,t.judge).name,filled:s.seats.filter(a=>a.session===t.id).length}))
   const assigned=sessions.filter(t=>!t.cancelled && seats.some(a=>a.session===t.id && a.accepted))
   const rows=s.rows.filter(r=>assigned.some(t=>matches(r,t))).map(({id,tag,division,group,section,lot,station,status})=>
@@ -41,14 +42,15 @@ export function visible(s,actor){
     return d?[{exhibit:r.id,state:d.state,version:d.version,choice:d.choice,session:d.session,
       reason:d.state==='Returned'?d.reason:''}]:[]
   })
-  return {...common,rows,decisions,seats,sessions}
+  return {...common,rows,decisions,seats,sessions,offers}
 }
 export const rights={
-  admin:['save','person','restore','status','staff','judge','session','assign','location','move','vendor','reserve','return','review','release','reopen','recover','zone'],
-  desk:['save','person','status'],judge:['claim','accept','draft','submit']
+  admin:['save','person','restore','status','staff','judge','session','assign','handoff','location','move','vendor','reserve','return','review','release','reopen','recover','zone'],
+  desk:['save','person','status'],judge:['claim','accept','takeover','draft','submit']
 }
 export function transition(state,actor,op){
   const s=structuredClone(state),{action}=op
+  check(!op.id || typeof op.id==='string' && /^[\w-]{1,80}$/.test(op.id),'Invalid ID.')
   const p=member(s,actor)
   permit(rights[actor.role]?.includes(action) && !['role','actor','actorId'].some(k=>k in op))
   const id=op.id||uid(),now=new Date().toISOString()
@@ -100,6 +102,7 @@ export function transition(state,actor,op){
       break
     }
     case 'zone':
+      check(typeof op.zone==='string' && op.zone,'Enter an IANA time zone.')
       new Intl.DateTimeFormat('en',{timeZone:op.zone})
       check(!s.sessions.length,'Set the zone before creating sessions.')
       s.settings=[{id:'fair',zone:op.zone}]
@@ -111,10 +114,11 @@ export function transition(state,actor,op){
       times(op)
       check(Object.hasOwn(catalogFor('Adult'),group) || Object.hasOwn(catalogFor('Open'),group),'Unknown department.')
       if(action==='staff'){
+        if(expiry)check(typeof expiry==='string' && new Date(expiry+'Z').toISOString().slice(0,16)===expiry,'Check fair expiry.')
         check(typeof account==='string' && (!account || !s.staff.some(x=>x.id!==id && x.account===account)),'Account already linked.')
         const old=find(s.staff,id)
         check(!old?.account || old.account===account || !s.seats.some(a=>a.staff===id),'Cannot transfer assigned identity.')
-        check(!old?.account || old.account!==actor.id,'Ask another administrator to edit your access.')
+        check(account!==actor.id && (!old?.account || old.account!==actor.id),'Ask another administrator to edit your access.')
         const person={name,group,start,end,account,expiry,invitation,active:op.active===true,trained:op.trained===true}
         put('staff',person)
         if(person.active)for(const a of s.seats.filter(a=>a.staff===id)){
@@ -140,6 +144,27 @@ export function transition(state,actor,op){
         if(old.start!==start || old.end!==end || old.cancelled)a.accepted=false
       }
       put('sessions',t)
+      break
+    }
+    case 'handoff':
+    case 'takeover': {
+      const a=find(s.seats,id),t=find(s.sessions,a?.session)
+      const next=action==='handoff'?find(s.staff,op.staff):p
+      permit(a && next && (action==='handoff' || a.next===next.id))
+      check(!s.seats.some(other=>other.session===t.id && other.staff===next.id),'Already assigned.')
+      eligible(s,t,next,false,true)
+      if(action==='handoff')a.next=next.id
+      else{
+        for(const row of s.rows){
+          const d=latest(s,row.id)
+          if(d?.session===t.id && d.recorder===a.staff && ['Draft','Returned'].includes(d.state))
+            s.decisions.push({...d,id:uid(),version:d.version+1,state:'Draft',recorder:next.id,readBack:false,
+              actor:actor.id,time:now,reason:'Handoff accepted'})
+        }
+        a.staff=next.id
+        a.accepted=true
+        delete a.next
+      }
       break
     }
     case 'accept':
@@ -262,7 +287,7 @@ export function transition(state,actor,op){
     default: throw Error('Unknown operation.')
   }
   validate(s.rows)
-  s.history.push({id:uid(),actor:actor.id,action,affected,time:now,reason:op.reason||''})
+  s.history.push({id:uid(),actor:actor.id,action,affected,time:now,reason:['return','status','reopen'].includes(action)?reason():''})
   s.revision++
   return s
 }
@@ -294,7 +319,7 @@ export function eligible(s,t,p,self=false,existing=false){
 function schedule(s,t){
   times(t)
   const judge=find(s.judges,t.judge)
-  check(judge && judge.group===t.group && covers(judge,t),'Check judge qualifications and availability.')
+  check(judge && (t.cancelled || judge.group===t.group && covers(judge,t)),'Check judge qualifications and availability.')
   check(find(s.locations,t.station)?.kind==='Table','Table required.')
   check(Number.isInteger(t.capacity) && t.capacity>=1 && t.capacity<=100,'Check capacity.')
   check(['Invited','Confirmed','Declined'].includes(t.response),'Check judge response.')
@@ -340,7 +365,7 @@ export function recover(archive){
   unique(s.seats.map(a=>a.session+':'+a.number))
   for(const a of s.seats){
     const t=find(s.sessions,a.session)
-    check(t && find(s.staff,a.staff) && Number.isInteger(a.number) && a.number>0 && a.number<=t.capacity,'Invalid seat.')
+    check(t && find(s.staff,a.staff) && (!a.next || find(s.staff,a.next)) && Number.isInteger(a.number) && a.number>0 && a.number<=t.capacity,'Invalid seat.')
   }
   const previous=new Map()
   for(const d of s.decisions){

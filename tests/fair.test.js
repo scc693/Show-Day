@@ -125,3 +125,35 @@ test('full recovery retains links and requires new identity verification',async(
   assert.ok(s.staff.every(x=>!x.active && !x.account))
   await assert.rejects(g.run({action:'recover',archive}),/empty/)
 })
+test('handoff is pending until accepted and transfers draft without read-back',async()=>{
+  const f=await staffed(),session=f.s.sessions[0].id,lee={...dana,id:'lee'}
+  await f.run({action:'claim',session},dana)
+  await f.run({action:'draft',session,id:f.s.rows[0].id,choice:'First',version:0},dana)
+  const id=f.s.seats[0].id
+  await f.run({action:'handoff',id,staff:f.s.staff[2].id})
+  assert.equal(visible(f.s,lee).rows.length,0)
+  assert.equal(visible(f.s,dana).rows.length,1)
+  await assert.rejects(f.run({action:'takeover',id},sam))
+  await f.run({action:'takeover',id},lee)
+  assert.equal(visible(f.s,dana).rows.length,0)
+  assert.equal(visible(f.s,lee).rows.length,1)
+  assert.equal(f.s.decisions.at(-1).readBack,false)
+})
+test('time change requires acceptance, cancellation blocks recording and forged actors fail',async()=>{
+  const f=await staffed(),session=f.s.sessions[0].id
+  await assert.rejects(f.run({action:'claim',session,actor:'office'},dana))
+  await f.run({action:'claim',session},dana)
+  await f.run({action:'session',...f.s.sessions[0],arrived:true,start:'2099-08-01T10:10'})
+  assert.equal(visible(f.s,dana).rows.length,0)
+  await f.run({action:'accept',session},dana)
+  assert.equal(visible(f.s,dana).rows.length,1)
+  await f.run({action:'session',...f.s.sessions[0],cancelled:true})
+  await assert.rejects(f.run({action:'draft',session,id:f.s.rows[0].id,choice:'First',version:0},dana))
+})
+test('late failure of full archive rolls back every collection and audit',async()=>{
+  const f=await hall(),g=fixture()
+  g.db.d.exec("CREATE TRIGGER fail BEFORE INSERT ON reservations BEGIN SELECT RAISE(ABORT,'late'); END;")
+  const before=await snapshot(g.db)
+  await assert.rejects(g.run({action:'recover',archive:full(f.s)}),/late/)
+  assert.deepEqual(await snapshot(g.db),before)
+})

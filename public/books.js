@@ -46,7 +46,7 @@ export function books(s){
   filters.onsubmit=e=>e.preventDefault()
   function render(){
     const list=s.rows.filter(r=>(dept.value==='All'||dept.value===r.group) &&
-      (result.value==='All'||label(r)===result.value||result.value==='Judged' && r.award||result.value==='Winners' && value(r)) &&
+      (result.value==='All'||label(r)===result.value||result.value==='Judged' && r.award||result.value==='Winners' && r.award && r.award!=='No award') &&
       fields.some(k=>r[k].toLowerCase().includes(query.value.toLowerCase())))
     const {classes,people}=reconcile(list)
     const rows=list.map(r=>({...r,station:station(s,r.station),result:label(r),potentialUSD:value(r)}))
@@ -54,7 +54,7 @@ export function books(s){
       return button(name+' CSV',()=>download(name+'.csv',csv(data,cols)),'mint')
     }
     out.replaceChildren(title(list.length+' exhibits · '+people.length+' exhibitors · $'+people.reduce((n,p)=>n+p.potentialUSD,0)+' estimated'),
-      button('Print book',()=>print()),exportRows('Awards',rows,[...fields,'award','status','station','result','potentialUSD']),
+      button('Print book',()=>print()),exportRows('Awards',rows,[...fields.filter(k=>!['fullname','address'].includes(k)),'award','status','station','result','potentialUSD']),
       exportRows('Classes',classes),exportRows('Exhibitors',people),
       ...classes.map(c=>box(title([c.division,c.group,c.section].join(' · ')),
         el('p',[c.entries+' entries',c.unjudged+' unjudged',c.top+' first / blue',c.middle+' second / red',c.third+' third / white',c.noAward+' no award'].join(' · ')))),

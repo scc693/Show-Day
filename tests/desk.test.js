@@ -1,7 +1,5 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {DatabaseSync} from 'node:sqlite'
-import {readFileSync} from 'node:fs'
 import {catalog} from '../public/catalog.js'
 import {apply,validate,value,changesResult,identity} from '../public/rules.js'
 import {archive,csv,restore} from '../public/backup.js'
@@ -46,7 +44,8 @@ test('American placements, Danish ribbons and distinct no-award state',()=>{
   validate([blue,{...blue,tag:'07003',person:'002'}])
   assert.throws(()=>validate([blue,{...blue,tag:'07003'}]),/One entry/)
   assert.throws(()=>validate([{...blue,award:'No award'}]))
-  assert.equal(apply([base],award(base.tag,'No award'),'judge')[0].award,'No award')
+  validate([{...base,award:'No award'}])
+  assert.throws(()=>apply([base],award(base.tag,'First'),'judge'))
 })
 test('CSV and ZIP round-trip including leading zeros, Unicode, commas, quotes and formula prefixes',()=>{
   const rows=[{...base,description:'Été',award:'First'},second]

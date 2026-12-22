@@ -8,7 +8,11 @@ const open=()=>new Promise((resolve,reject)=>{
     const store=q.transaction.db.objectStoreNames.contains('fair')?
       q.transaction.objectStore('fair'):q.result.createObjectStore('fair')
     const rows=store.get('benewah'),revision=store.get('revision')
-    revision.onsuccess=()=>store.put(initial(rows.result,revision.result),'workspace')
+    revision.onsuccess=()=>{
+      store.put(initial(rows.result,revision.result),'workspace')
+      store.delete('benewah')
+      store.delete('revision')
+    }
   }
   q.onsuccess=()=>resolve(q.result)
   q.onerror=()=>reject(q.error)
