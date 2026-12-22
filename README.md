@@ -1,18 +1,45 @@
-# Show Day v0.4.0
+# Show Day · Canary Build
 
-Benewah County Fair · Indoor Open Class. Local release candidate for synthetic rehearsals. Live use is on hold pending staging and device verification.
+Benewah County Fair · Indoor Open Class
 
-## Open Show Day
+**[Read the two-phone testing guide on GitHub](docs/staging-guide.md)** · [View the seven-page PDF](docs/Show-Day-SD8-staging-guide.pdf)
+
+**[Sign in to shared staging](https://showday-staging.clearteck.org/api/login)**
+
+Allow about 25 minutes. Use two phones, separate approved accounts and fictional records. Check that both phones show **Shared · admin** and a revision number. Tap **Refresh** to see the other phone’s changes. The guide includes one deliberate exception to test a conflicting save.
+
+## What’s live on staging
+
+The `Canary-Build` development branch includes SD8-01 and SD8-02. Staging runs the application from [6766fc1](https://github.com/scc693/Show-Day/commit/6766fc174f1d3027858633bcc9760069079d6d76) with shared protocol 5 and D1 migration `0005_receipts.sql`. Close older tabs before testing. **Practice only.** Production is unchanged and live fair use still needs approval.
+
+- Check-ins, exhibit corrections, shift claims, booth reservations and class releases now have server receipts. A confirmed save shows its original fair-local time, even after another station saves.
+- Desk users can correct descriptions without access to judging decisions. Changes that invalidate results still require an administrator.
+- The health check now rejects incomplete migrations. The full JSON archive remains compatible with `show-day/4`.
+
+## If a save is interrupted
+
+| What you see | What to do |
+| --- | --- |
+| Draft | Review the fields before sending. A draft only lives on the open page. |
+| Sending | Wait. Tap the save button only once. |
+| Checking save | Reconnect and tap **Refresh**, or reopen shared staging on the same phone, browser and account. A matching tag alone cannot confirm who saved it. |
+| Saved | Check the displayed fair time. The other phone can refresh to verify the record. |
+| Needs review | Refresh and compare the record with the other tester before making a correction. |
+| Paper log required | Record the action and time on a numbered sheet. Ask the office to reconcile it before re-entry. |
+
+Keep browser storage intact while a save is uncertain. The device keeps a reference for receipt lookup. It does not queue form data for offline submission. Use **Office reconciliation** only after the office has accounted for the operation. This clears the device reference without changing the shared book.
+
+## Local practice and development
+
+[Open local practice](https://showday-staging.clearteck.org/) for a one-device drill. The plain root opens local records. Choose **Shared sign-in** to return to staging. Shared mode takes priority over local flags.
 
 Run `python3 -m http.server 8000 --bind 127.0.0.1 --directory public` and open [Show Day](http://127.0.0.1:8000/). The same interface handles check-in, judging, office work and hall operations. Help includes a six-step walkthrough. The old `/?desk=1` and `/?workspace=local` bookmarks open this interface too.
 
 Local records stay in IndexedDB on this browser origin. Close old tabs first. The upgrade preserves existing desk data and marks previous awards as legacy. The former tutorial sample is no longer used. Local role preview is a simulation and gives no shared permissions.
 
-On a configured Worker, use **Shared sign-in** through `/api/login` to open `/?shared=1`. Shared takes priority over every local flag. The static development server has no Access login or shared API. Refresh manually to see another device's saves. For shared check-in, shift claims, reservations and class release, wait for **Saved** with the original server time in the fair zone. **Checking save** means the outcome is unknown. Refresh or reopen under the same account on the same device to check the operation. A matching tag alone cannot confirm your save. Refresh retains a new check-in draft in the open page. Other unsaved forms ask before discarding changes.
+The static development server has no Access login or shared API. The following rehearsal assumes an empty local workspace. For shared staging, follow the [two-phone guide](docs/staging-guide.md) and choose unused tags.
 
-For **Needs review**, compare the refreshed record with the office before proceeding. For **Paper log required**, use a numbered sheet, record the action and time, and have the office reconcile before re-entry. Do not clear browser storage or resubmit uncertain work from a second device. Only use Office reconciliation after the office has accounted for the operation. This clears a device reference and writes nothing to the shared book. See [readiness and limitations](docs/readiness-progress.md).
-
-## Run a rehearsal
+## Local rehearsal
 
 1. In Maps add Hall A and Table 4. In Volunteers add a trained, active recorder with a unique Access subject ID. Use an invented ID locally. Add a qualified judge in Judges. Give both full availability in fair time.
 2. In Schedule select Adult → Sewing → Class 4 - Quilts, the table and judge. Set one seat and a confirmed judge response. Publish and enable claims or assign a recorder.
@@ -48,4 +75,4 @@ python3.12 -m venv .venv
 git diff --check
 ```
 
-The browser suite starts an ephemeral loopback Worker harness with synthetic Access identities, SQLite and a separate recovery database. It refuses external target URLs. See the [release ledger](docs/v0.4-progress.md) for evidence and open decisions.
+The browser suite starts an ephemeral loopback Worker harness with synthetic Access identities, SQLite and a separate recovery database. It refuses external target URLs. See the [current readiness log](docs/readiness-progress.md), [deployment instructions](DEPLOYMENT.md) and [historical v0.4 ledger](docs/v0.4-progress.md).

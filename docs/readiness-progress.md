@@ -19,7 +19,7 @@ The browser lost the actual 07002 response after commit, retained fields and
 showed Checking save. The separate pre-send block created no practice database.
 Restart confirmation and paper fallback depend on SD8-02 below.
 
-## SD8-02 · proposed local candidate
+## SD8-02 · shared save design
 
 - Apply 0005 once per single-fair database after 0001–0004. Keep the original
   migrations immutable. Health checks required table, index and trigger names,
@@ -66,16 +66,25 @@ Restart confirmation and paper fallback depend on SD8-02 below.
   origin inventory old devices separately before cutover. Office confirmation
   is procedural and does not grant additional server permissions.
 
-## Separate staging gate · pending authorization
+## Staging rollout · practice only
 
-No hosted operations. Before any hosted test verify SHA, Access profiles,
-private backup, actual schema, an independent empty restore target and a
-compatible rollback. Only an isolated recovery Worker may set
-ISOLATED_RESTORE=yes. Keep legacy writers offline. Check real D1 limits,
-atomicity, contention, network loss, role changes and archive reconciliation.
-Repeat A–G on iPhone and office PC with volunteers, printer and spreadsheet.
-Measure latency and size at load. Refresh polling, approved offline drafts,
-full recovery drills and sign-off remain future work. v0.8 is incomplete.
+The tested SD8 application tree is live on [shared staging](https://showday-staging.clearteck.org/api/login).
+The Worker release value `662f2a3` identifies the local build. Its files match
+[Canary-Build commit 6766fc1](https://github.com/scc693/Show-Day/commit/6766fc174f1d3027858633bcc9760069079d6d76).
+A staging-only admin setting extends the existing role map. Keep both the
+Access allowlist and Worker roles current. Keep tester addresses out of Git.
+
+The staging D1 export completed before migration 0005. Exhibit and event
+counts were unchanged after migration. Database integrity, foreign keys and
+the schema queries used by the health check passed. Unsigned requests to
+the login, desk, receipt, health and workspace routes redirected to Access.
+The authenticated health response and two-device sign-ins remain unverified.
+
+Use the [two-phone guide](staging-guide.md) to record device results. Pending
+work includes hosted contention and network loss, recorder permissions,
+isolated recovery, office PC and printer checks, volunteer rehearsal, load
+testing and sign-off. Keep `ISOLATED_RESTORE=yes` limited to a separate empty
+recovery target. Production is unchanged. The v0.8 milestone remains open.
 
 ## Cloud verification · synthetic only
 
@@ -101,4 +110,4 @@ From repository root with the pinned Playwright environment activated.
   paused and transferred assignments, replays of each protected action,
   competing B2, changed intent, damaged archives and a new generation.
 - `git diff --check` and clean-base `git apply --check` are the patch gates.
-  No hosted test, external write, push, PR, merge or deployment.
+  These local results predate the GitHub push and staging rollout above.
