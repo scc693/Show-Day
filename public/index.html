@@ -47,7 +47,7 @@ video{width:100%;display:block}
 #receipt{font-weight:bold;margin:14px 0}
 </style>
 <link rel="stylesheet" href="desk.css">
-<header><nav><strong>✺ Show Day</strong><mark>ALPHA v0.3</mark></nav></header>
+<header><nav><strong>✺ Show Day</strong><mark>ALPHA v0.3.5</mark></nav></header>
 <main>
 <small>BENEWAH COUNTY FAIR · PRACTICE</small>
 <div class="line banner"><b id="location">Opening desk…</b><button id="refresh">Refresh desk</button></div>
@@ -130,4 +130,24 @@ Keep the five digits level and centered inside the box.
 <p id="affected"></p><p id="profileError" role="alert"></p>
 <button>Update linked tags</button> <button type="button" id="dismiss">Cancel</button>
 </form></dialog></main>
-<script type="module" src="app.js"></script></html>
+<script type="module">
+const params = new URLSearchParams(location.search)
+if (params.has('shared') || params.has('desk')) {
+  if (!params.has('shared')) {
+    const home = document.createElement('a')
+    home.href = '/'
+    home.textContent = '← Practice hub'
+    document.querySelector('main').prepend(home)
+  }
+  await import('./app.js')
+} else {
+  document.querySelectorAll('style,link[rel=stylesheet]').forEach(node => node.remove())
+  document.body.replaceChildren()
+  document.title = 'Show-Day · Practice'
+  const css = document.createElement('link')
+  css.rel = 'stylesheet'
+  css.href = './practice.css'
+  document.head.append(css)
+  await import('./practice.js')
+}
+</script></html>
