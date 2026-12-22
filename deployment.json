@@ -9,7 +9,7 @@
         {
           "name": "DB",
           "type": "d1",
-          "id": "aefe3cd4-c5dd-4da7-962f-71626ff336df"
+          "database_id": "aefe3cd4-c5dd-4da7-962f-71626ff336df"
         },
         {
           "name": "ASSETS",
@@ -24,7 +24,7 @@
         {
           "name": "DB",
           "type": "d1",
-          "id": "f9d700f0-a45c-44dc-ba97-fab9fac0ed25"
+          "database_id": "f9d700f0-a45c-44dc-ba97-fab9fac0ed25"
         },
         {
           "name": "ASSETS",
