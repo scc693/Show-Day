@@ -17,7 +17,7 @@ const tour = [
   ['Support','Practice again','Replay this guide or reset the sample in Support. Your full desk records stay intact.']
 ]
 const btn = (action,label,style='',extra='') => `<button class="${style}" data-do="${action}" ${extra}>${label}</button>`
-const desk = '<a href="/?desk=1">Full practice desk ↗</a>'
+const desk = '<a href="/?workspace=local">Local workspace ›</a><a href="/api/login">Shared sign-in ›</a><a href="/?desk=1">Full practice desk ↗</a>'
 const details = 'Sewing · Class 4 Quilts · D Paper Pieced · Lot 2 Lap'
 const session = 'Jo Reed · Quilts · 10–11 AM · Hall A, table 4'
 const person = () => s.assigned ? 'Dana Kline' : 'Open'

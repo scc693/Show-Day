@@ -1,7 +1,7 @@
 import {reconcile} from './reports.js'
 import {fields,choices,catalogFor,changesResult,label,value,check,scope} from './rules.js'
 import {archive,csv,restore,maxBytes} from './backup.js'
-import {local} from './local.js'
+import {createStore} from './store.js'
 
 const $=id=>document.getElementById(id)
 const el=(tag,text)=>{const x=document.createElement(tag);x.textContent=text;return x}
@@ -13,14 +13,7 @@ const form=document.querySelector('#check form')
 let rows=[],revision=0,role='',busy=false,editing=null,active=null,view='check',pending=null
 const countPeople=list=>new Set(list.map(r=>r.person)).size
 
-async function remote(op) {
-  const response=await fetch('/api/desk',op?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(op)}:{cache:'no-store'})
-  if(!response.headers.get('content-type')?.includes('application/json'))
-    throw new Error('Shared desk unavailable. Sign in through Access or check the deployment.')
-  const result=await response.json()
-  check(response.ok,result.error||'Save failed. Refresh first.')
-  return result
-}
+const store=createStore(shared)
 async function sync(op,done) {
   if(busy) return
   busy=true
@@ -28,7 +21,8 @@ async function sync(op,done) {
   $('refresh').disabled=true
   document.querySelector('main').inert=true
   try {
-    const state=await (shared?remote:local)(op?{...op,revision}:null)
+    const state=await (op?store.submit(op):store.refresh())
+    if(state.role==='judge') return location.replace('/?shared=1')
     $('signin').hidden=true
     rows=state.rows
     revision=state.revision

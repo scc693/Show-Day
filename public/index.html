@@ -132,13 +132,26 @@ Keep the five digits level and centered inside the box.
 </form></dialog></main>
 <script type="module">
 const params = new URLSearchParams(location.search)
-if (params.has('shared') || params.has('desk')) {
+if (params.has('shared') ? !params.has('full') : params.get('workspace')==='local' && !params.has('desk')) {
+  document.querySelectorAll('style,link[rel=stylesheet]').forEach(node=>node.remove())
+  document.body.replaceChildren()
+  for(const href of ['practice.css','workspace.css']){
+    const link=document.createElement('link')
+    Object.assign(link,{rel:'stylesheet',href})
+    document.head.append(link)
+  }
+  await import('./workspace.js')
+} else if (params.has('shared') || params.has('desk')) {
   if (!params.has('shared')) {
     const home = document.createElement('a')
     home.href = '/'
     home.textContent = '← Practice hub'
     document.querySelector('main').prepend(home)
   }
+  const workspace=document.createElement('a')
+  workspace.href=params.has('shared')?'/?shared=1':'/?workspace=local'
+  workspace.textContent='Open workspace →'
+  document.querySelector('main').prepend(workspace)
   await import('./app.js')
 } else {
   document.querySelectorAll('style,link[rel=stylesheet]').forEach(node => node.remove())

@@ -1,0 +1,107 @@
+import {createStore} from './store.js'
+
+const shared=new URLSearchParams(location.search).has('shared')
+const office={role:'admin',id:'practice'}
+let actor=office,store=createStore(shared,actor),state,page='Today',dirty=false
+export function el(tag,text,attrs={}) {
+  return Object.assign(document.createElement(tag),{textContent:text??''},attrs)
+}
+export const button=(label,onclick,className='')=>el('button',label,{onclick,className,type:'button'})
+export function box(...children){
+  const article=el('article')
+  article.append(...children)
+  return article
+}
+export const title=text=>el('h2',text)
+export function field(form,name,label,options,value='',required=true){
+  const wrap=el('label',label)
+  const input=Array.isArray(options)?el('select'):el('input',null,{type:options||'text'})
+  Object.assign(input,{name,required:required && options!=='checkbox'})
+  if(input.type==='checkbox') input.checked=!!value
+  else if(Array.isArray(options)) select(input,options,value)
+  else input.value=value
+  wrap.append(input)
+  form.append(wrap)
+  return input
+}
+export function select(input,options,value){
+  input.replaceChildren(...options.map(v=>Array.isArray(v)?new Option(v[1],v[0]):new Option(v,v)))
+  if([...input.options].some(o=>o.value===value)) input.value=value
+}
+export function form(label,submit){
+  const f=el('form')
+  f.onsubmit=e=>{
+    e.preventDefault()
+    const data=Object.fromEntries(new FormData(f))
+    for(const key in data) if(typeof data[key]==='string') data[key]=data[key].trim()
+    for(const c of f.querySelectorAll('[type=checkbox]')) data[c.name]=c.checked
+    submit(data,e.submitter)
+  }
+  f.oninput=()=>dirty=true
+  if(label) f.append(el('button',label,{type:'submit'}))
+  return f
+}
+const main=el('main'),nav=el('nav'),header=el('header'),shell=el('div','',{className:'shell'})
+const status=el('p','',{role:'status'}),content=el('div'),mode=el('span')
+const help=el('dialog')
+help.append(title('Office help'),el('p','Missing a section? Check division and class. Quilts have a separate section. Ask the office before substituting a lot.'),
+  el('p','Claims need training, availability and a confirmed judge. Ask the secretary to check conflicts.'),
+  el('p','Unsure whether a save worked? Refresh and look up the tag before retrying. Contact the fair office if still unsure.'),button('Close',()=>help.close()))
+header.append(el('strong','Show Day'),mode,button('Refresh',()=>load()),button('Help',()=>help.showModal()))
+main.append(status,content)
+shell.append(nav,main)
+document.body.append(header,shell,help)
+export function tell(message){
+  status.textContent=message
+  if(message) status.scrollIntoView({block:'nearest'})
+}
+export function go(next){
+  if(store.busy || dirty && !confirm('Discard unsaved changes?')) return
+  dirty=false
+  page=next
+  tell('')
+  render()
+}
+export async function save(op,message='Saved',after){
+  if(store.busy)return
+  main.inert=true
+  try {
+    state=await store.submit(op)
+    dirty=false
+    render()
+    tell(message+' · '+new Date().toLocaleTimeString())
+    after?.()
+  } catch(e){failure(e)}
+  finally {main.inert=false}
+}
+function failure(e){
+  if(e.status===403){
+    state=null
+    content.replaceChildren()
+    nav.replaceChildren()
+    mode.textContent='Access denied'
+  }
+  tell(e.message)
+  if(!state && shared) status.append(el('a','Sign in',{href:'/api/login'}))
+}
+async function load(){
+  if(store.busy || dirty && !confirm('Refresh and discard this unsaved form? Cancel to keep editing.'))return
+  main.inert=true
+  try{
+    state=await store.refresh()
+    dirty=false
+    render()
+    tell('Refreshed')
+  }catch(e){failure(e)}
+  finally{main.inert=false}
+}
+function render(){
+  const s=state,admin=s.role==='admin',blind=s.role==='judge'
+  mode.textContent=(shared?'Shared':'Local practice · simulated')+' · '+s.role+' · r'+s.revision+' · '+new Date().toLocaleTimeString()
+  const views={Today:()=>[box(title('Exhibits'),String(s.rows.length))]}
+  nav.replaceChildren(...Object.keys(views).map(p=>button(p,()=>go(p),p===page?'active':'')))
+  if(!blind) nav.append(el('a','Full desk ↗',{href:shared?'/?shared=1&full=1':'/?desk=1'}))
+  nav.append(el('a','Tutorial ↗',{href:'/'}))
+  content.replaceChildren(el('h1',page),...views[page]())
+}
+await load()
