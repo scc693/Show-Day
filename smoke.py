@@ -81,7 +81,7 @@ with ExitStack() as stack:
             assert data[0]['entry']=='Sample correction' and data[1]['award']=='First'
         page.click("#reports")
         assert "1 unjudged" in page.inner_text("#totals")
-        assert page.locator("tbody tr").count()==2
+        assert page.locator("#tables tbody tr").count()==2
         page.click("#back")
         page.fill("#search","07002")
         assert page.locator("article").count()==1

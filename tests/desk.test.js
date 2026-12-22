@@ -101,9 +101,9 @@ test('simultaneous saves cannot overwrite a committed revision',async()=>{
 })
 test('multi-chunk restore is atomic on a late write failure',async()=>{
   const db=database()
-  const rows=Array.from({length:85},(_,i)=>({...base,tag:String(10000+i),person:String(i)}))
+  const rows=Array.from({length:245},(_,i)=>({...base,tag:String(10000+i),person:String(i)}))
   const op={action:'restore',rows,revision:0}
-  db.d.exec("CREATE TRIGGER fail BEFORE INSERT ON entries WHEN NEW.tag='10084' BEGIN SELECT RAISE(ABORT,'simulated'); END;")
+  db.d.exec("CREATE TRIGGER fail BEFORE INSERT ON entries WHEN NEW.tag='10244' BEGIN SELECT RAISE(ABORT,'simulated'); END;")
   await assert.rejects(change(db,admin,op),/simulated/)
   assert.deepEqual(await snapshot(db),{revision:0,rows:[]})
   assert.equal(db.d.prepare('SELECT count(*) n FROM exhibitors').get().n,0)

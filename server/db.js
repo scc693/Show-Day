@@ -17,7 +17,7 @@ export class Conflict extends Error {}
 export class Invalid extends Error {}
 function chunks(rows) {
   const parts=[]
-  for(let i=0;i<rows.length;i+=40) parts.push(JSON.stringify(rows.slice(i,i+40)))
+  for(let i=0;i<rows.length;i+=120) parts.push(JSON.stringify(rows.slice(i,i+120)))
   return parts
 }
 export async function change(db,actor,op) {
