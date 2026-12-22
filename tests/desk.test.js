@@ -20,7 +20,7 @@ function database(){
   const schema=readFileSync('migrations/0001_fair.sql','utf8')
   d.exec(schema)
   d.exec(schema)
-  return {d,prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this}}},
+  return {d,prepare(sql){return {sql,args:[],async all(){return d.prepare(sql).all()},bind(...args){this.args=args;return this}}},
     async batch(ops){
       d.exec('BEGIN')
       try{
@@ -126,6 +126,9 @@ test('shared API fails closed and accepts signed Access roles only',async t=>{
     return new Request(url,{method:op?'POST':'GET',headers:{Origin:new URL(url).origin,'Content-Type':'application/json','Cf-Access-Jwt-Assertion':msg+'.'+Buffer.from(sig).toString('base64url')},body:op?JSON.stringify(op):undefined})
   }
   await change(env.DB,desk,{...save(base),revision:0})
+  const signIn=await worker.fetch(new Request('https://test.example/api/login',await request()),env)
+  assert.equal(signIn.status,303)
+  assert.equal(signIn.headers.get('Location'),'/?shared=1')
   const good=await worker.fetch(await request(),env)
   assert.equal((await good.json()).rows[0].person,undefined)
   assert.equal((await worker.fetch(await request({},save(second)),env)).status,403)
@@ -144,4 +147,14 @@ test('class and exhibitor reports reconcile pending, no award, ribbons and place
   assert.equal(classes[0].noAward,1)
   assert.equal(classes[1].unjudged,1)
   for(const c of classes) assert.equal(c.entries,c.unjudged+c.top+c.middle+c.third+c.noAward)
+})
+
+test('readiness checks the database schema without serving any rows',async()=>{
+  const req=new Request('https://test.example/healthz')
+  const env={DB:database(),RELEASE:'test'}
+  await change(env.DB,desk,{...save(base),revision:0})
+  assert.deepEqual(await (await worker.fetch(req,env)).json(),{ok:true,release:'test'})
+  assert.equal((await worker.fetch(req,{})).status,503)
+  env.DB.d.exec('DROP TABLE events')
+  assert.equal((await worker.fetch(req,env)).status,503)
 })

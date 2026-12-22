@@ -29,6 +29,7 @@ async function sync(op,done) {
   document.querySelector('main').inert=true
   try {
     const state=await (shared?remote:local)(op?{...op,revision}:null)
+    $('signin').hidden=true
     rows=state.rows
     revision=state.revision
     role=state.role
@@ -45,6 +46,7 @@ async function sync(op,done) {
     render()
     done?.()
   } catch(e) {
+    if(shared && !role) $('signin').hidden=false
     if(!role) $('location').textContent=shared?'Shared desk unavailable':'Local desk unavailable'
     notice(e.message)
     if($('personDialog').open) $('profileError').textContent=e.message

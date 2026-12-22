@@ -29,12 +29,24 @@ export async function authenticate(request,env) {
 export default {
   async fetch(request,env) {
     const url=new URL(request.url)
+    if(url.pathname==='/healthz') {
+      if(request.method!=='GET') return send({error:'Unsupported method.'},405)
+      try {
+        // Resolve the live joins and the revision table without returning fair data.
+        await env.DB.prepare('SELECT e.tag, p.person, v.revision FROM entries e JOIN exhibitors p USING(person) CROSS JOIN events v LIMIT 0').all()
+        return send({ok:true,release:env.RELEASE||'local'})
+      } catch {
+        return send({ok:false},503)
+      }
+    }
     if(!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request)
-    if(url.pathname!=='/api/desk') return send({error:'Unknown route.'},404)
+    const login=url.pathname==='/api/login' && request.method==='GET'
+    if(!login && url.pathname!=='/api/desk') return send({error:'Unknown route.'},404)
     if(!env.DB || !env.ACCESS_AUD || !env.ACCESS_ISSUER || !env.ROLES_JSON)
       return send({error:'Shared desk is not configured.'},503)
     const actor=await authenticate(request,env).catch(()=>null)
     if(!actor) return send({error:'Sign in through Access with an assigned fair role.'},403)
+    if(login) return new Response(null,{status:303,headers:{Location:'/?shared=1','Cache-Control':'no-store'}})
     try {
       if(request.method==='GET') return send(visible(await snapshot(env.DB),actor.role))
       if(request.method!=='POST') return send({error:'Unsupported method.'},405)
