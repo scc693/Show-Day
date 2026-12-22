@@ -1,3 +1,5 @@
+import {books,backups} from './books.js'
+import {find,latest,fairNow} from './fair.js'
 import {maps,vendors} from './hall.js'
 import {decisions} from './judging.js'
 import {people,schedule} from './schedule.js'
@@ -116,14 +118,38 @@ async function load(){
   }catch(e){failure(e)}
   finally{main.inert=false}
 }
+function today(s){
+  const admin=s.role==='admin',blind=s.role==='judge'
+  const cards=el('div','',{className:'cards'})
+  function card(page,name,count,attention=false){
+    const b=button('',()=>go(page),attention && count?'gold':'mint')
+    b.append(el('strong',count),el('span',name+' ›'))
+    cards.append(b)
+  }
+  if(admin){
+    const work=s.sessions.filter(t=>!t.cancelled)
+    card('Schedule','Open seats',work.reduce((n,t)=>n+t.capacity-s.seats.filter(a=>a.session===t.id && a.accepted && find(s.staff,a.staff).active).length,0),true)
+    card('Schedule','Judges overdue',work.filter(t=>t.response==='Confirmed' && !t.arrived && t.start<=fairNow(s)).length,true)
+    card('Review','Submitted',s.rows.filter(r=>latest(s,r.id)?.state==='Submitted').length,true)
+    card('Vendors','Confirmed without booth',s.vendors.filter(v=>v.response==='Confirmed' && !s.reservations.some(b=>b.vendor===v.id && b.state==='Assigned')).length,true)
+  }
+  if(blind)card('My shifts','Confirmed shifts',s.seats.filter(a=>a.accepted && !find(s.sessions,a.session).cancelled).length)
+  card(blind?'Judging':'Exhibits',blind?'Assigned tags':'Exhibits',s.rows.length)
+  if(!blind)card('Exhibits','Missing or unplaced',s.rows.filter(r=>r.status==='Missing'||r.status==='Present' && !r.station).length,true)
+  if(admin)card('Books','Released results',s.rows.filter(r=>r.award).length)
+  return [el('small','BENEWAH COUNTY FAIR · INDOOR OPEN CLASS'),button(blind?'Open judging ›':'Check in an exhibit ›',()=>go(blind?'Judging':'Check-in')),cards,
+    ...(admin && !s.locations.length?[box(title('Set up the hall'),el('p','Add a table to connect entries, judging and shifts.'),button('Open maps ›',()=>go('Maps')))]:[])]
+}
 function render(){
   const s=state,admin=s.role==='admin',blind=s.role==='judge'
   mode.textContent=(shared?'Shared':'Local · this browser')+' · '+s.role+' · r'+s.revision+' · '+new Date().toLocaleTimeString()
-  const views={Today:()=>[box(title('Exhibits'),String(s.rows.length))]}
+  const views={Today:()=>today(s)}
   if(!blind)Object.assign(views,{'Check-in':()=>checkin(s),Exhibitors:()=>records(s,true),Exhibits:()=>records(s)})
   if(admin)Object.assign(views,{Volunteers:()=>people(s,true),Judges:()=>people(s,false)})
   if(admin || blind)views.Schedule=()=>schedule(s)
   views.Maps=()=>maps(s)
+  if(!blind)views.Books=()=>books(s)
+  if(admin)views.Backups=()=>backups(s,shared)
   if(admin)views.Vendors=()=>vendors(s)
   if(admin || blind)views[admin?'Review':'Judging']=()=>decisions(s)
   if(blind)views['My shifts']=()=>schedule(s,true)

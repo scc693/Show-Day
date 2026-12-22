@@ -255,6 +255,10 @@ export function transition(state,actor,op){
       if(state!=='Available')s.reservations.push({id:uid(),vendor,booth,state})
       break
     }
+    case 'recover':
+      empty()
+      Object.assign(s,recover(op.archive))
+      break
     default: throw Error('Unknown operation.')
   }
   validate(s.rows)
@@ -298,4 +302,70 @@ function schedule(s,t){
   if(t.cancelled)return
   for(const other of s.sessions.filter(x=>x.id!==t.id && !x.cancelled && overlaps(t,x)))
     check(other.judge!==t.judge && other.station!==t.station,'Judge or table already booked.')
+}
+
+const collections=['rows',...tables]
+export function full(s){
+  const data=Object.fromEntries(collections.map(k=>[k,s[k]]))
+  data.staff=data.staff.map(p=>({...p,account:'',active:false}))
+  const counts=Object.fromEntries(collections.map(k=>[k,data[k].length]))
+  return {format:'show-day/4',revision:s.revision,counts,data}
+}
+export function recover(archive){
+  check(archive?.format==='show-day/4' && new TextEncoder().encode(JSON.stringify(archive)).length<=6*1024*1024,'Unsupported or oversized backup.')
+  const data=structuredClone(archive.data)
+  const s={}
+  function unique(keys){
+    check(keys.length===new Set(keys).size,'Duplicate backup records.')
+  }
+  for(const k of collections){
+    const list=s[k]=data[k]
+    check(Array.isArray(list) && archive.counts[k]===list.length,'Check backup counts.')
+    check(list.every(x=>typeof x.id==='string' && /^[\w-]{1,80}$/.test(x.id)),'Invalid backup ID.')
+    unique(list.map(x=>x.id))
+  }
+  validate(s.rows)
+  check(s.settings.length<=1,'Invalid settings.')
+  fairNow(s)
+  unique(s.locations.map(l=>l.name))
+  for(const l of s.locations){
+    named(l.name)
+    check(['Building','Zone','Table','Booth','Entrance'].includes(l.kind) &&
+      (!l.parent || (l.kind!=='Building' && (l.kind==='Zone'?['Building']:['Building','Zone']).includes(find(s.locations,l.parent)?.kind))),'Invalid location.')
+  }
+  for(const p of [...s.staff,...s.judges]){named(p.name);times(p)}
+  for(const p of s.staff){p.account='';p.active=false}
+  for(const t of s.sessions)schedule(s,t)
+  unique(s.seats.map(a=>a.session+':'+a.staff))
+  unique(s.seats.map(a=>a.session+':'+a.number))
+  for(const a of s.seats){
+    const t=find(s.sessions,a.session)
+    check(t && find(s.staff,a.staff) && Number.isInteger(a.number) && a.number>0 && a.number<=t.capacity,'Invalid seat.')
+  }
+  const previous=new Map()
+  for(const d of s.decisions){
+    const r=find(s.rows,d.exhibit),t=find(s.sessions,d.session),prev=previous.get(d.exhibit)
+    check(r && t && find(s.staff,d.recorder) && choices(t.division).includes(d.choice) &&
+      d.version===(prev?.version||0)+1,'Invalid decision reference.')
+    const from={Draft:['Draft','Returned','Reopened',undefined],Submitted:['Draft'],Returned:['Submitted'],Reviewed:['Submitted'],Released:['Reviewed']}
+    check(d.state==='Reopened' || from[d.state]?.includes(prev?.state),'Invalid decision sequence.')
+    if(!['Draft','Reopened'].includes(d.state))check(d.readBack===true && d.choice===prev.choice && d.tag===prev.tag &&
+      d.recorder===prev.recorder && d.session===prev.session && (d.state!=='Submitted'||d.confirmedVersion===prev.version),'Invalid confirmation.')
+    previous.set(d.exhibit,d)
+  }
+  for(const r of s.rows){
+    const d=previous.get(r.id)
+    check(['Present','Withdrawn','Missing'].includes(r.status) && (!r.station || find(s.locations,r.station)?.kind==='Table'),'Invalid exhibit.')
+    if(d && d.state!=='Reopened')check(d.tag===r.tag && matches(r,find(s.sessions,d.session)),'Incorrect decision link.')
+    check(r.award?r.status==='Present' && (r.origin==='Legacy' && !d || r.origin==='Released' && d?.state==='Released' && d.choice===r.award):
+      d?.state!=='Released','Inconsistent official award.')
+  }
+  unique(s.reservations.map(b=>b.vendor))
+  unique(s.reservations.map(b=>b.booth))
+  for(const b of s.reservations){
+    const v=find(s.vendors,b.vendor)
+    check(v && find(s.locations,b.booth)?.kind==='Booth' && (b.state==='Held' && v.response!=='Cancelled' ||
+      b.state==='Assigned' && v.response==='Confirmed'),'Invalid reservation.')
+  }
+  return s
 }

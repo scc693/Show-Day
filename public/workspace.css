@@ -58,3 +58,7 @@ input,select,.row>*{min-width:0;max-width:100%}
 .agenda{display:grid;gap:16px;min-width:0}
 .timetable{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
 .timetable form,.timetable details{display:none}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,204px),1fr));gap:12px}
+.cards button{text-align:left;border-radius:16px;padding:20px}
+.cards strong{display:block;font-size:32px}
+@media(max-width:740px){.cards{grid-template-columns:1fr 1fr}.cards button{padding:14px}}

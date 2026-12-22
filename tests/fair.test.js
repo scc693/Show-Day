@@ -105,3 +105,23 @@ test('atomic move and independent vendor reservation',async()=>{
   assert.equal(s.reservations.length,2)
   assert.equal(s.vendors[1].response,'Invited')
 })
+import {full} from '../public/fair.js'
+test('full recovery retains links and requires new identity verification',async()=>{
+  const f=await hall()
+  await f.run({action:'save',row:{...quilt,tag:'07009'},station:f.s.locations[1].id})
+  await f.run({action:'draft',id:f.s.rows[0].id,version:0,session:f.s.sessions[0].id,choice:'Third'},dana)
+  const archive=full(f.s),g=fixture()
+  console.log('Full fixture bytes',Buffer.byteLength(JSON.stringify(archive)))
+  const bad=structuredClone(archive)
+  bad.data.reservations[0].vendor='missing'
+  await assert.rejects(g.run({action:'recover',archive:bad}))
+  assert.equal((await snapshot(g.db)).revision,0)
+  await g.run({action:'recover',archive})
+  const s=await snapshot(g.db)
+  assert.deepEqual(s.rows,f.s.rows)
+  assert.deepEqual(s.decisions,f.s.decisions)
+  assert.deepEqual(s.reservations,f.s.reservations)
+  assert.deepEqual(s.seats,f.s.seats)
+  assert.ok(s.staff.every(x=>!x.active && !x.account))
+  await assert.rejects(g.run({action:'recover',archive}),/empty/)
+})
