@@ -26,3 +26,29 @@ test('twenty entries across three departments, linked correction and duplicate',
   assert.ok(s.rows.every(r=>r.fullname==='New'))
   assert.equal(s.rows.at(-1).tag,'07002')
 })
+const interval={start:'2099-08-01T10:00',end:'2099-08-01T11:00'}
+async function staffed(){
+  const f=fixture()
+  await f.run({action:'location',name:'Table 4',kind:'Table'})
+  for(const account of ['dana','sam','lee'])await f.run({action:'staff',name:account,group:'Sewing',account,
+    active:true,trained:true,...interval,...(account==='sam'?{start:'2099-08-01T10:30'}:{})})
+  await f.run({action:'judge',name:'Jo',group:'Sewing',...interval})
+  const station=f.s.locations[0].id
+  await f.run({action:'session',...category,...interval,station,judge:f.s.judges[0].id,response:'Confirmed',published:true,claimable:true,capacity:1})
+  await f.run({action:'save',row:quilt,station})
+  return f
+}
+test('numbered seat race, partial availability, paused account and anonymous queue',async()=>{
+  const f=await staffed(),op={action:'claim',session:f.s.sessions[0].id,revision:f.s.revision}
+  await assert.rejects(f.run(op,sam),/availability/)
+  const results=await Promise.allSettled([dana,{...sam,id:'lee'}].map(a=>change(f.db,a,op)))
+  assert.equal(results.filter(x=>x.status==='fulfilled').length,1)
+  const s=await snapshot(f.db)
+  assert.equal(s.seats.length,1)
+  const p=s.staff.find(x=>x.id===s.seats[0].staff),actor={...dana,id:p.account}
+  const view=visible(s,actor)
+  assert.equal(view.rows.length,1)
+  assert.doesNotMatch(JSON.stringify(view),/Pat|Private|fullname|address|person/)
+  await change(f.db,admin,{...p,action:'staff',active:false,revision:s.revision})
+  const paused=await snapshot(f.db); assert.throws(()=>visible(paused,actor))
+})

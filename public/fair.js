@@ -99,6 +99,79 @@ export function transition(state,actor,op){
       r.reason=reason()
       break
     }
+    case 'zone':
+      new Intl.DateTimeFormat('en',{timeZone:op.zone})
+      check(!s.sessions.length,'Set the zone before creating sessions.')
+      s.settings=[{id:'fair',zone:op.zone}]
+      break
+    case 'staff':
+    case 'judge': {
+      const {name,group,start,end,account='',expiry='',invitation=''}=op
+      named(name)
+      times(op)
+      check(Object.hasOwn(catalogFor('Adult'),group) || Object.hasOwn(catalogFor('Open'),group),'Unknown department.')
+      if(action==='staff'){
+        check(typeof account==='string' && (!account || !s.staff.some(x=>x.id!==id && x.account===account)),'Account already linked.')
+        const old=find(s.staff,id)
+        check(!old?.account || old.account===account || !s.seats.some(a=>a.staff===id),'Cannot transfer assigned identity.')
+        check(!old?.account || old.account!==actor.id,'Ask another administrator to edit your access.')
+        const person={name,group,start,end,account,expiry,invitation,active:op.active===true,trained:op.trained===true}
+        put('staff',person)
+        if(person.active)for(const a of s.seats.filter(a=>a.staff===id)){
+          const t=find(s.sessions,a.session)
+          if(!t.cancelled)eligible(s,t,find(s.staff,id),false,true)
+        }
+      }else{
+        put('judges',{name,group,start,end})
+        for(const t of s.sessions.filter(t=>t.judge===id && !t.cancelled))schedule(s,t)
+      }
+      break
+    }
+    case 'session': {
+      const {division,group,section,start,end,station,judge,response}=op
+      const old=find(s.sessions,id)
+      const t={id,division,group,section,start,end,station,judge,response,capacity:Number(op.capacity),
+        published:op.published===true,claimable:op.claimable===true,cancelled:op.cancelled===true,arrived:op.arrived===true}
+      if(old)check(old.station===station && scope(old)===scope(t) && old.judge===judge,'Use station moves or a new session.')
+      schedule(s,t)
+      for(const a of s.seats.filter(a=>a.session===id && !t.cancelled)){
+        check(a.number<=t.capacity,'Seat already reserved.')
+        eligible(s,t,find(s.staff,a.staff),false,true)
+        if(old.start!==start || old.end!==end || old.cancelled)a.accepted=false
+      }
+      put('sessions',t)
+      break
+    }
+    case 'accept':
+    case 'assign':
+    case 'claim': {
+      const t=find(s.sessions,op.session)
+      const who=action==='assign'?find(s.staff,op.staff):p
+      eligible(s,t,who,action==='claim',action==='accept')
+      if(action==='accept'){
+        const a=s.seats.find(a=>a.session===t.id && a.staff===who.id)
+        permit(a)
+        a.accepted=true
+        affected=a.id
+      }else{
+        let number=1
+        while(s.seats.some(a=>a.session===t.id && a.number===number))number++
+        s.seats.push({id:uid(),session:t.id,staff:who.id,number,accepted:true})
+        affected=s.seats.at(-1).id
+      }
+      break
+    }
+    case 'location': {
+      const {name,kind,directions='',parent=null}=op
+      named(name)
+      const old=find(s.locations,id)
+      check(['Building','Zone','Table','Booth','Entrance'].includes(kind) && (!old || old.kind===kind),'Check location type.')
+      check(!parent || (kind==='Zone'?find(s.locations,parent)?.kind==='Building':
+        kind!=='Building' && ['Building','Zone'].includes(find(s.locations,parent)?.kind)),'Check building or zone.')
+      check(!s.locations.some(l=>l.id!==id && l.name===name),'Location name taken.')
+      put('locations',{name,kind,directions,parent:parent||null})
+      break
+    }
     default: throw Error('Unknown operation.')
   }
   validate(s.rows)
@@ -110,4 +183,36 @@ function invalidate(s,r,actor,reason){
   const d=latest(s,r.id)
   if(d) s.decisions.push({...d,id:uid(),state:'Reopened',version:d.version+1,actor,reason,time:new Date().toISOString(),readBack:false})
   r.award=r.origin=''
+}
+
+const overlaps=(a,b)=>a.start<b.end && b.start<a.end
+const covers=(p,t)=>p.start<=t.start && p.end>=t.end && (!p.expiry||p.expiry>=t.end)
+const named=name=>check(typeof name==='string' && name.trim() && name.length<=100,'Enter a name.')
+function times({start,end}){
+  check([start,end].every(x=>typeof x==='string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(x)
+    && new Date(x+'Z').toISOString().slice(0,16)===x) && start<end,'Check fair-local dates and times.')
+}
+export function eligible(s,t,p,self=false,existing=false){
+  check(t && !t.cancelled && p?.active && p.trained && p.account,'Active linked and trained recorder required.')
+  check(p.group===t.group && covers(p,t) && (!p.expiry || p.expiry>=fairNow(s)),'Check department, availability and expiry.')
+  if(self)check(t.published && t.claimable && t.response==='Confirmed','Self-assignment is closed.')
+  const seats=s.seats.filter(a=>a.session===t.id)
+  check(existing || seats.length<t.capacity,'Session full. Refresh for other openings.')
+  check(existing || !seats.some(a=>a.staff===p.id),'Already assigned.')
+  for(const a of s.seats.filter(a=>a.staff===p.id && a.session!==t.id)){
+    const other=find(s.sessions,a.session)
+    check(other.cancelled || !overlaps(t,other),'Overlapping shift.')
+  }
+}
+function schedule(s,t){
+  times(t)
+  const judge=find(s.judges,t.judge)
+  check(judge && judge.group===t.group && covers(judge,t),'Check judge qualifications and availability.')
+  check(find(s.locations,t.station)?.kind==='Table','Table required.')
+  check(Number.isInteger(t.capacity) && t.capacity>=1 && t.capacity<=100,'Check capacity.')
+  check(['Invited','Confirmed','Declined'].includes(t.response),'Check judge response.')
+  check(['Adult','Youth','Open','Junior'].includes(t.division) && Array.isArray(catalogFor(t.division)[t.group]?.[t.section]),'Unknown class.')
+  if(t.cancelled)return
+  for(const other of s.sessions.filter(x=>x.id!==t.id && !x.cancelled && overlaps(t,x)))
+    check(other.judge!==t.judge && other.station!==t.station,'Judge or table already booked.')
 }

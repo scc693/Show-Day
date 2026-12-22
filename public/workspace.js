@@ -1,3 +1,4 @@
+import {people,schedule} from './schedule.js'
 import {records,checkin} from './records.js'
 import {createStore} from './store.js'
 
@@ -101,6 +102,24 @@ function render(){
   mode.textContent=(shared?'Shared':'Local practice · simulated')+' · '+s.role+' · r'+s.revision+' · '+new Date().toLocaleTimeString()
   const views={Today:()=>[box(title('Exhibits'),String(s.rows.length))]}
   if(!blind)Object.assign(views,{'Check-in':()=>checkin(s),Exhibitors:()=>records(s,true),Exhibits:()=>records(s)})
+  if(admin)Object.assign(views,{Volunteers:()=>people(s,true),Judges:()=>people(s,false)})
+  if(admin || blind)views.Schedule=()=>schedule(s)
+  if(blind)views['My shifts']=()=>schedule(s,true)
+  if(!shared && (admin || blind)){
+    const switchTo=async next=>{
+      if(dirty && !confirm('Discard unsaved changes and switch practice roles?'))return
+      dirty=false
+      actor=next
+      store=createStore(false,actor)
+      page='Today'
+      state=null
+      content.replaceChildren()
+      nav.replaceChildren()
+      await load()
+    }
+    views.Simulate=()=>admin?s.staff.filter(p=>p.active && p.trained && p.account).map(p=>
+      button('Record as '+p.name,()=>switchTo({role:'judge',id:p.account}))):[button('Office',()=>switchTo(office))]
+  }
   nav.replaceChildren(...Object.keys(views).map(p=>button(p,()=>go(p),p===page?'active':'')))
   if(!blind) nav.append(el('a','Full desk ↗',{href:shared?'/?shared=1&full=1':'/?desk=1'}))
   nav.append(el('a','Tutorial ↗',{href:'/'}))
