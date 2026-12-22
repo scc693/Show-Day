@@ -131,6 +131,12 @@ test('shared API fails closed and accepts signed Access roles only',async t=>{
   const signIn=await worker.fetch(new Request('https://test.example/api/login',await request()),env)
   assert.equal(signIn.status,303)
   assert.equal(signIn.headers.get('Location'),'/?shared=1')
+  const extra={...env,STAGING_ADMIN_EMAIL:'tester@example.org'}
+  const stagingRequest=async email=>new Request('https://showday-staging.clearteck.org/api/desk',await request({email}))
+  assert.equal((await (await worker.fetch(await stagingRequest('Tester@example.org'),extra)).json()).role,'admin')
+  assert.equal((await worker.fetch(await stagingRequest('other@example.org'),extra)).status,403)
+  assert.equal((await worker.fetch(await request({email:'tester@example.org'}),extra)).status,403)
+  assert.equal((await worker.fetch(await stagingRequest('tester@example.org'),env)).status,403)
   const good=await worker.fetch(await request(),env)
   assert.equal(good.status,403)
   assert.equal((await worker.fetch(await request({},save(second)),env)).status,403)

@@ -23,7 +23,11 @@ export async function authenticate(request,env) {
   const jwt=unpack(p), now=Date.now()/1000
   if(jwt.iss!==issuer || ![jwt.aud].flat().includes(aud) || !Number.isFinite(jwt.exp) ||
     jwt.exp<=now || (jwt.nbf!=null && !(jwt.nbf<=now)) || !jwt.sub || !jwt.email || jwt.type!=='app') return null
-  const role=JSON.parse(roles)[jwt.email.toLowerCase()]
+  const email=jwt.email.toLowerCase()
+  const configured=JSON.parse(roles)[email]
+  // Preserve the existing role map. Never extend production access.
+  const staging=new URL(request.url).origin==='https://showday-staging.clearteck.org'
+  const role=staging && email===env.STAGING_ADMIN_EMAIL?.toLowerCase()?'admin':configured
   return ['admin','judge','desk'].includes(role)?{role,id:jwt.sub}:null
 }
 
