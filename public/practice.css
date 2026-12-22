@@ -19,7 +19,8 @@ h1{font-size:clamp(24px,2.4vw,36px);letter-spacing:-.04em;margin-bottom:20px}
 h2{font-size:21px;line-height:1.3}
 h3{font-size:17px}
 .grid,.map,.stats{display:grid;gap:18px;grid-template-columns:minmax(0,2fr) minmax(255px,1fr)}
-article,.panel,.tile,dialog{background:white;border-radius:18px;padding:24px}
+article,.panel,dialog{background:white}
+article,.panel,.tile,dialog{border-radius:18px;padding:24px}
 article>*+*,.panel>*+*,dialog>*+*,.phone>*+*{margin-top:16px}
 .stats,.map{grid-template-columns:repeat(3,1fr);align-items:center;text-align:center}
 .stats b{display:block;font-size:clamp(24px,2.7vw,42px)}
@@ -35,6 +36,9 @@ progress{width:100%;accent-color:#245e43;display:block;height:14px}
 .phone{max-width:470px;padding:20px}
 .tile{display:block;text-align:left;width:100%;font-weight:400;font-size:16px}
 .tile strong{display:block;font-size:21px}
+.tile[data-do="Check-in"],.tile[data-do="Judging"],.tile[data-do="Shifts"]{position:relative;padding-right:52px}
+.tile:is([data-do="Check-in"],[data-do="Judging"],[data-do="Shifts"])::after{content:"";position:absolute;right:24px;top:50%;width:10px;height:10px;border:solid currentColor;border-width:2px 2px 0 0;transform:translateY(-50%) rotate(45deg)}
+.tile:active{transform:scale(.985)}
 label{display:block;font-weight:600}
 input:not([type=checkbox]),select{width:100%;border:1px solid #779485;border-radius:10px;padding:12px;background:white;margin-top:6px}
 input[type=checkbox]{width:22px;height:22px;vertical-align:middle;accent-color:var(--ink)}
