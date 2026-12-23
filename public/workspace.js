@@ -140,6 +140,13 @@ export async function save(op,message='Saved',after){
   finally {main.inert=false}
 }
 function failure(e){
+  if(e.status===409 && state?.role==='judge'){
+    content.replaceChildren()
+    nav.replaceChildren()
+    menu.replaceChildren()
+    menu.close()
+    state=null
+  }
   if(e.status===403){
     dirty=false
     state=null
@@ -151,7 +158,7 @@ function failure(e){
     mode.textContent='Access denied'
   }
   tell(e.message)
-  if(!state && shared) status.append(el('a','Sign in',{href:'/api/login'}))
+  if(!state && shared && e.status!==409) status.append(el('a','Sign in',{href:'/api/login'}))
 }
 async function load(){
   const role=state?.role,scope=state?.scope
@@ -221,10 +228,47 @@ function today(s){
   return [el('small','BENEWAH COUNTY FAIR · INDOOR OPEN CLASS'),button(blind?'Open judging ›':'Check in an exhibit ›',()=>go(blind?'Judging':'Check-in')),cards,
     ...(admin && !s.locations.length?[box(title('Set up the hall'),el('p','Add a table to connect entries, judging and shifts.'),button('Open maps ›',()=>go('Maps')))]:[])]
 }
+function browse(s,blind){
+  const output=el('div'),controls=box(title(blind?'Assigned session':'Find an exhibit'))
+  async function show(url,base=url){
+    output.replaceChildren(el('p','Loading…'))
+    try{
+      const data=await store.read(url)
+      if(!output.isConnected || state!==s)return
+      if(!data){output.replaceChildren(el('p','Wait for refresh or reconcile the pending save.'));return}
+      const rows='exhibit' in data?[data.exhibit].filter(Boolean):data.rows
+      output.replaceChildren()
+      if(!rows.length)output.append(el('p','No matching exhibits.'))
+      else if(blind)output.append(...decisions({...s,rows,decisions:data.decisions,
+        sessions:s.sessions.filter(t=>t.id===new URL(url,location.origin).searchParams.get('session'))}))
+      else for(const r of rows)output.append(box(title(r.tag+' · '+r.status),
+        el('p',[r.division,r.group,r.section,r.lot,r.entry,r.description,r.award].filter(Boolean).join(' · '))))
+      if(data.next)output.append(button('Next page',()=>show(base+'&after='+data.next,base)))
+    }catch(e){
+      output.replaceChildren()
+      failure(e)
+    }
+  }
+  if(blind){
+    for(const t of s.sessions.filter(t=>!t.cancelled && t.response==='Confirmed' &&
+      s.seats.some(a=>a.session===t.id && a.accepted)))
+      controls.append(button(t.section+' · '+t.start,()=>show('/api/queue?session='+encodeURIComponent(t.id))))
+    if(controls.children.length===1)controls.append(el('p','No confirmed assignments.'))
+  }else{
+    const f=el('form')
+    const tag=field(f,'tag','Five-digit tag','text')
+    Object.assign(tag,{pattern:'[0-9]{5}',inputMode:'numeric'})
+    f.append(el('button','Look up',{type:'submit'}))
+    f.onsubmit=e=>{e.preventDefault();show('/api/exhibit?tag='+encodeURIComponent(tag.value))}
+    controls.append(f,button('Browse by tag',()=>show('/api/entries?')))
+  }
+  return [controls,output]
+}
 function render(){
   const s=state,admin=s.role==='admin',blind=s.role==='judge'
   mode.textContent=(shared?'Shared':'Local · this browser')+' · '+(blind?'recorder':s.role)+' · r'+s.revision
   const views={Today:()=>today(s)}
+  if(shared)views[blind?'Session queue':'Tag lookup']=()=>browse(s,blind)
   if(!blind)Object.assign(views,{'Check-in':()=>checkin(s),Exhibitors:()=>records(s,true),Exhibits:()=>records(s)})
   if(admin)Object.assign(views,{Volunteers:()=>people(s,true),Judges:()=>people(s,false)})
   if(admin || blind)views.Schedule=()=>schedule(s)
@@ -263,9 +307,30 @@ function render(){
   if(!shared)menu.append(button('Shared sign-in ↗',signIn))
   content.replaceChildren(el('h1',page),...views[page]())
 }
-if(shared)window.addEventListener('online',()=>{
-  if(store.unresolved && !store.busy)load()
-})
+if(shared){
+  let seatIndex=0
+  async function sync(){
+    if(document.hidden || !state || store.busy || store.unresolved)return
+    const assigned=state.role==='judge'?state.seats.filter(a=>a.accepted &&
+      state.sessions.some(t=>t.id===a.session && t.response==='Confirmed' && !t.cancelled)):[]
+    const seat=assigned.length?assigned[seatIndex++%assigned.length]:null
+    try{await store.read('/api/revision'+(seat?'?session='+encodeURIComponent(seat.session):''))}
+    catch(e){
+      if(e.status===409){
+        if(state.role==='judge'){failure(e);return load()}
+        if(!dirty && page==='Today')return load()
+        tell(e.message+(dirty?' Draft retained.':''))
+      }else if(e.status===403)failure(e)
+      else tell('Connection interrupted. Check the connection before saving.')
+    }
+  }
+  setInterval(sync,30000)
+  document.addEventListener('visibilitychange',sync)
+  window.addEventListener('online',()=>{
+    if(store.unresolved && !store.busy && !dirty)load()
+    else sync()
+  })
+}
 await load()
 
 export function review(action,form){

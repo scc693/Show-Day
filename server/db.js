@@ -9,19 +9,46 @@ export async function snapshot(db){
 }
 
 // Read current access, fair generation and any receipt in one transaction.
-async function read(db,operationId){
+async function read(db,operationId,role='admin',op,subject){
+  const single=role==='judge' && op?.decisionOnly===true && ['draft','submit'].includes(op.action)
+  if(single && (typeof op.id!=='string' || !/^[\w-]{1,80}$/.test(op.id)))throw new Invalid('Invalid exhibit reference.')
+  // Only office administrators consume the audit trail and older versions.
+  // A recorder takeover still needs the latest decision on every entry.
+  const selected=tables.filter(k=>role==='admin' ||
+    !['history','vendors','reservations'].includes(k) &&
+    (role!=='desk' || ['staff','settings','locations'].includes(k) ||
+      k==='decisions' && (op?.action==='status' || op?.action==='save' && op.original)))
+  function collection(k){
+    if(single && k==='staff')
+      return db.prepare("SELECT data FROM staff WHERE json_extract(data,'$.account')<>'' AND json_extract(data,'$.account')=?").bind(subject)
+    if(single && k==='decisions')
+      return db.prepare("SELECT data FROM decisions WHERE exhibit=? ORDER BY json_extract(data,'$.version') DESC LIMIT 1").bind(op.id)
+    if(k==='decisions' && role==='judge')
+      return db.prepare(`SELECT data FROM decisions WHERE rowid IN
+        (SELECT (SELECT d.rowid FROM decisions d WHERE d.exhibit=e.id
+          ORDER BY json_extract(d.data,'$.version') DESC LIMIT 1) FROM entries e)`)
+    if(k==='decisions' && role==='desk'){
+      const byTag=op.action==='save'
+      const key=byTag?op.original:op.id
+      if(typeof key!=='string')throw new Invalid('Invalid exhibit reference.')
+      return db.prepare(`SELECT data FROM decisions WHERE exhibit=${byTag?'(SELECT id FROM entries WHERE tag=?)':'?'}
+        ORDER BY json_extract(data,'$.version') DESC LIMIT 1`).bind(key)
+    }
+    return db.prepare('SELECT data FROM '+k+' ORDER BY rowid')
+  }
+  const entrySQL='SELECT id,station,status,reason,origin,tag,division,dept AS "group",class_name AS section,lot,entry,description,person,fullname,address,award FROM entries JOIN exhibitors USING(person)'
   const [head,data,...collections]=await db.batch([
     db.prepare('SELECT coalesce(max(revision),0) AS revision FROM events'),
-    db.prepare('SELECT id,station,status,reason,origin,tag,division,dept AS "group",class_name AS section,lot,entry,description,person,fullname,address,award FROM entries JOIN exhibitors USING(person) ORDER BY position DESC, tag'),
-    ...tables.map(k=>db.prepare('SELECT data FROM '+k+' ORDER BY rowid')),
+    single?db.prepare(entrySQL+' WHERE id=?').bind(op.id):db.prepare(entrySQL+' ORDER BY position DESC, tag'),
+    ...selected.map(collection),
     db.prepare('SELECT generation FROM fair_generation WHERE singleton=1'),
     db.prepare('SELECT * FROM receipts WHERE operationId=?').bind(operationId||'')
   ])
   const receipt=collections.pop().results[0]
   const {generation}=collections.pop().results[0]
-  const state={revision:head.results[0].revision,rows:data.results,...Object.fromEntries(tables.map((k,i)=>
-    [k,collections[i].results.map(r=>JSON.parse(r.data))]))}
-  return {state,receipt,generation}
+  const state={revision:head.results[0].revision,rows:data.results,...Object.fromEntries(tables.map(k=>
+    [k,collections[selected.indexOf(k)]?.results.map(r=>JSON.parse(r.data))??[]]))}
+  return {state,receipt,generation,single}
 }
 function changed(before,after){
   const old=new Map(before.map(x=>[x.id,JSON.stringify(x)]))
@@ -106,10 +133,11 @@ export async function sharedDesk(db,actor,origin,op,lookup=false){
   }
   const durable=op && protectedActions.includes(op.action)
   const hash=durable && (lookup?op.fingerprint:await fingerprint(op))
-  const {state,receipt,generation}=await read(db,op?.operationId)
+  const {state,receipt,generation,single}=await read(db,op?.operationId,actor.role,op,actor.id)
   const view=s=>({...visible(s,actor),scope,generation})
   const current=view(state)
   if(!op)return current
+  if(single && !current.rows.length)throw new Denied('Assignment unavailable.')
   if(op.generation!==generation)throw new Conflict('Recovery target changed. Request office reconciliation.')
   if(receipt){
     const ack=authorizeReceipt(state,actor,receipt,scope,op.action,hash)
@@ -121,10 +149,12 @@ export async function sharedDesk(db,actor,origin,op,lookup=false){
     const ack={operationId:op.operationId,action:op.action,revision:next.revision,
       time:next.history.at(-1).time,zone:zone(next)}
     if(durable)ack.fingerprint=hash
-    return {...view(next),ack}
+    const projected=view(next)
+    if(single)return {scope,generation,role:actor.role,revision:next.revision,ack,decision:projected.decisions[0]}
+    return {...projected,ack}
   }catch(e){
     if(durable && e instanceof Conflict){
-      const winner=await read(db,op.operationId)
+      const winner=await read(db,op.operationId,actor.role,op)
       if(winner.receipt && winner.generation===generation){
         const ack=authorizeReceipt(winner.state,actor,winner.receipt,scope,op.action,hash)
         return {...view(winner.state),ack}
@@ -154,13 +184,22 @@ async function commit(db,actor,op,before,hash){
     for(let i=0;i<list.length;i+=120) batch.push(db.prepare(sql).bind(JSON.stringify(list.slice(i,i+120))))
   }
   function persist(k){
+    if(k==='history' || k==='decisions'){
+      // Transitions append immutable records. Never rewrite an earlier version.
+      insert('INSERT INTO '+k+"(id,data) SELECT value->>'$.id',value FROM json_each(?)",s[k].slice(before[k].length))
+      return
+    }
     const ids=new Set(s[k].map(r=>r.id))
     for(const r of before[k]) if(!ids.has(r.id))batch.push(db.prepare('DELETE FROM '+k+' WHERE id=?').bind(r.id))
     insert('INSERT INTO '+k+"(id,data) SELECT value->>'$.id',value FROM json_each(?) WHERE true ON CONFLICT(id) DO UPDATE SET data=excluded.data",changed(before[k],s[k]))
   }
   persist('locations')
   const rows=changed(before.rows,s.rows)
-  const people=new Map(rows.map(({person,fullname,address})=>[person,{person,fullname,address}]))
+  const prior=new Map(before.rows.map(r=>[r.person,r]))
+  const people=new Map(rows.filter(r=>{
+    const old=prior.get(r.person)
+    return !old || old.fullname!==r.fullname || old.address!==r.address
+  }).map(({person,fullname,address})=>[person,{person,fullname,address}]))
   insert("INSERT INTO exhibitors SELECT value->>'$.person',value->>'$.fullname',value->>'$.address' FROM json_each(?) WHERE true ON CONFLICT(person) DO UPDATE SET fullname=excluded.fullname,address=excluded.address",[...people.values()])
   const cols=['id','tag','person','division','dept','class_name','lot','entry','description','award','station','status','reason','origin','position']
   const projection=cols.map(k=>"value->>'$."+({dept:'group',class_name:'section'}[k]||k)+"'")
@@ -181,4 +220,52 @@ async function commit(db,actor,op,before,hash){
     throw e
   }
   return s
+}
+
+// The cursor is the last delivered tag. Clients must discard partial pages
+// when the generation, scope or revision changes between requests.
+export async function entryPage(db,actor,origin,params,queue){
+  if(queue?actor.role!=='judge':!['admin','desk'].includes(actor.role))
+    throw new Denied('Not authorized.')
+  const session=queue?params.get('session'):null
+  const after=params.get('after')??''
+  const valid=(!params.has('after') || params.getAll('after').length===1 && /^[0-9]{5}$/.test(after)) &&
+    (!queue || params.getAll('session').length===1 && /^[\w-]{1,80}$/.test(session))
+  const fields='e.id,e.tag,e.station,e.status,e.division,e.dept AS "group",e.class_name AS section,e.lot'
+  const office=`SELECT ${fields},e.entry,e.description,e.award,e.reason,e.origin,e.person,p.fullname,p.address
+    FROM entries e CROSS JOIN exhibitors p ON p.person=e.person WHERE e.tag>? ORDER BY e.tag LIMIT 51`
+  // No free text or contact fields in the recorder row. Seek the latest
+  // decision per exhibit without reading older versions into the Worker.
+  const assigned=`SELECT ${fields},
+      (SELECT d.data FROM decisions d WHERE d.exhibit=e.id
+       ORDER BY json_extract(d.data,'$.version') DESC LIMIT 1) AS decision,
+      a.id AS seat,p.id AS member,
+      (SELECT count(*) FROM seats b WHERE b.session=t.id) AS capacity
+    FROM sessions t CROSS JOIN staff p CROSS JOIN seats a CROSS JOIN entries e
+    WHERE t.id=? AND json_extract(p.data,'$.account')<>'' AND json_extract(p.data,'$.account')=?
+      AND a.session=t.id AND a.staff=p.id AND json_type(a.data,'$.accepted')='true'
+      AND t.data->>'$.response'='Confirmed' AND NOT coalesce(t.data->>'$.cancelled',0)
+      AND e.tag>? AND e.station=t.station AND e.division=t.data->>'$.division'
+      AND e.dept=t.data->>'$.group' AND e.class_name=t.data->>'$.section'
+    ORDER BY e.tag LIMIT 51`
+  const query=valid?[queue?db.prepare(assigned).bind(session,actor.id,after):db.prepare(office).bind(after)]:[]
+  const {metadata,extra}=await readHead(db,actor,origin,valid?session:null,query)
+  if(!valid)throw new Invalid('Invalid page or session.')
+  if(queue && !metadata.assigned)throw new Denied('Assignment unavailable.')
+  const page=extra[0].results.slice(0,50)
+  const next=extra[0].results.length>50?page.at(-1).tag:null
+  if(!queue)return {...metadata,rows:page,next}
+  const decisions=[]
+  const rows=page.map(({decision,seat,member,capacity,...row})=>{
+    if(decision){
+      const d=JSON.parse(decision)
+      const sameSeat=d.seat?d.seat===seat:d.recorder===member || capacity===1
+      const editable=d.session===session && sameSeat && (d.recorder===member || d.state==='Returned')
+      decisions.push({exhibit:row.id,state:d.state,version:d.version,session:d.session,editable,
+        choice:editable||d.state==='Released'?d.choice:undefined,
+        reason:editable && d.state==='Returned'?d.reason:''})
+    }
+    return row
+  })
+  return {...metadata,rows,decisions,next}
 }
