@@ -14,6 +14,9 @@ function permit(ok){
 }
 function member(s,actor){
   const p=s.staff.find(x=>x.account===actor.id)
+  return eligibleMember(s,p,actor)
+}
+export function eligibleMember(s,p,actor){
   if(p) permit(p.active && (!p.expiry || p.expiry>=fairNow(s)))
   if(actor.role==='judge') permit(p?.trained===true)
   return p

@@ -63,6 +63,8 @@ flowchart TD
 
 Keep reporting and backup jobs separate from ordinary writes. Retain manual export and numbered paper fallback. No scheduled B2 integration is enabled by this policy.
 
+See [P1 revision checks and measurements](p1.md) for the endpoint contract, local evidence and rehearsal plan.
+
 ## Reproduce the checks
 
 Use Node 24 and Python 3.12 at repository root. There are no application npm dependencies. Use a disposable browser profile and fictional data.
