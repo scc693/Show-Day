@@ -46,3 +46,109 @@ test('revision is read-only, authenticated and tracks the committed desk head',a
   role(undefined)
   await check(403)
 })
+
+test('replacement at equal revision invalidates old protocol 5 saves and receipt lookups',async t=>{
+  const {env,check,request}=await harness(t)
+  const {generation,scope,revision}=await check()
+  const replacement=database()
+  t.after(()=>replacement.d.close())
+  env.DB=replacement
+  const current=await check()
+  assert.notEqual(current.generation,generation)
+  assert.equal(current.revision,revision)
+  const intent={action:'save',protocol:5,scope,generation,revision,operationId:crypto.randomUUID()}
+  for(const route of ['desk','receipt']){
+    const post=new Request('https://test.example/api/'+route,await request({},intent))
+    assert.equal((await worker.fetch(post,env)).status,409)
+  }
+  assert.deepEqual(await check(),current)
+  replacement.d.exec('DELETE FROM fair_generation')
+  await check(503)
+})
+
+test('suspension, expiry, training and unlinking take effect without an event',async t=>{
+  const {env,check,role}=await harness(t,sizedDatabase(20))
+  const sub=id(10)
+  const update=env.DB.d.prepare("UPDATE staff SET data=json_patch(data,?) WHERE json_extract(data,'$.account')=?")
+  const patch=fields=>update.run(JSON.stringify(fields),sub)
+  role('judge')
+  const initial=await check(200,'',{sub})
+  patch({active:false})
+  for(const name of ['admin','desk','judge']){
+    role(name)
+    await check(403,'',{sub})
+  }
+  patch({active:true,expiry:'2001-01-01T00:00'})
+  await check(403,'',{sub})
+  patch({expiry:'2099-01-01T00:00',trained:false})
+  await check(403,'',{sub})
+  patch({trained:true})
+  assert.deepEqual(await check(200,'',{sub}),initial)
+  patch({account:''})
+  await check(403,'',{sub})
+})
+
+test('a session check reveals only current accepted membership, including at equal revision',async t=>{
+  const {env,check,role}=await harness(t,sizedDatabase(20))
+  const db=env.DB,claims={sub:id(10)}
+  const session=JSON.parse(db.d.prepare('SELECT data FROM sessions ORDER BY rowid LIMIT 1').get().data)
+  const query='?session='+session.id
+  await check(422,query,claims)
+  role('judge')
+  await check(422,'?session=!',claims)
+  const head=await check(200,'',claims)
+  assert.deepEqual(Object.keys(head).sort(),['generation','revision','role','scope'])
+  const assigned=async expected=>assert.deepEqual(await check(200,query,claims),{...head,assigned:expected})
+  await assigned(true)
+  assert.deepEqual(await check(200,'?session=unknown',claims),{...head,assigned:false})
+  assert.equal((await check(200,query,{sub:id(11)})).assigned,false)
+  const seat=db.d.prepare('UPDATE seats SET data=json_patch(data,?) WHERE session=?')
+  seat.run('{"accepted":false}',session.id)
+  await assigned(false)
+  seat.run('{"accepted":true}',session.id)
+  await assigned(true)
+  await change(db,{id:id(1),role:'admin'},{...session,action:'session',cancelled:true,revision:head.revision})
+  assert.deepEqual(await check(200,query,claims),{...head,revision:head.revision+1,assigned:false})
+  assert.equal((await check(200,'',claims)).revision,head.revision+1)
+})
+
+test('signed revision responses stay bounded across all storage sizes',async t=>{
+  const {env,role,request}=await harness(t)
+  const lengths=new Map()
+  for(const size of [20,500,2500,10000]){
+    const db=env.DB=sizedDatabase(size)
+    try{
+      const count=sql=>db.d.prepare(sql).get().n
+      assert.equal(count('SELECT count(*) n FROM decisions'),size===10000?100000:size*4)
+      const before=count('SELECT total_changes() n')
+      const latest=count('SELECT max(revision) n FROM events')
+      const session=db.d.prepare('SELECT id FROM sessions ORDER BY rowid LIMIT 1').get().id
+      for(const name of ['admin','desk','judge','assigned']){
+        const scoped=name==='assigned'
+        role(scoped?'judge':name)
+        const {headers}=await request({sub:id(10)})
+        const req=new Request(url+(scoped?'?session='+session:''),{headers})
+        const stats=await db.measure(async()=>{
+          const response=await worker.fetch(req,env)
+          assert.equal(response.status,200)
+          const body=await response.clone().json()
+          assert.equal(body.revision,latest)
+          if(scoped)assert.equal(body.assigned,true)
+          return response
+        })
+        assert.equal(stats.statements,1)
+        assert.equal(stats.rows,1)
+        const [{tables,plan}]=stats.queries
+        assert.deepEqual(tables.sort(),['events','fair_generation','settings','staff',...(scoped?['seats','sessions']:[])].sort())
+        assert.doesNotMatch(plan.join(),/SCAN|TEMP B-TREE/)
+        assert.match(plan.join(),/SEARCH events/)
+        assert.match(plan.join(),/linked_account/)
+        if(scoped)assert.match(plan.join(),/one_seat/)
+        assert.ok(stats.bytes<1024)
+        if(!lengths.has(name))lengths.set(name,stats.bytes)
+        assert.ok(Math.abs(stats.bytes-lengths.get(name))<=3)
+      }
+      assert.equal(count('SELECT total_changes() n'),before)
+    }finally{db.d.close()}
+  }
+})
