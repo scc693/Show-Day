@@ -10,18 +10,35 @@ from playwright.sync_api import sync_playwright
 
 with ExitStack() as stack:
     if len(sys.argv)>1:
-        url=sys.argv[1]
-    else:
-        server=stack.enter_context(ThreadingHTTPServer(("127.0.0.1",0),partial(SimpleHTTPRequestHandler,directory="public")))
-        Thread(target=server.serve_forever,daemon=True).start()
-        stack.callback(server.shutdown)
-        url="http://127.0.0.1:"+str(server.server_port)
+        raise SystemExit("Run against the isolated local server only.")
+    server=stack.enter_context(ThreadingHTTPServer(("127.0.0.1",0),partial(SimpleHTTPRequestHandler,directory="public")))
+    Thread(target=server.serve_forever,daemon=True).start()
+    stack.callback(server.shutdown)
+    url="http://127.0.0.1:"+str(server.server_port)
     pw=stack.enter_context(sync_playwright())
     browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
     for width in (360,1280):
         page = browser.new_page(viewport={"width":width,"height":800})
+        page.set_default_timeout(6000)
         page.goto(url)
-        assert page.inner_text("mark") == "ALPHA v0.3"
+        page.get_by_role("dialog",name="Start with Today").wait_for()
+        for _ in range(5):
+            page.get_by_role("button",name="Next",exact=True).click()
+        page.get_by_role("button",name="Finish",exact=True).click()
+        page.get_by_role("button",name="Volunteer view",exact=True).first.click()
+        tile=page.locator('.tile[data-do="Check-in"]')
+        assert tile.evaluate("e=>getComputedStyle(e).backgroundColor!==getComputedStyle(e).color")
+        tile.click()
+        page.fill("#tag","Q-101")
+        page.select_option("#entry select",label="D Paper Pieced")
+        page.click("#save")
+        page.get_by_text("✓ Q-101 checked in",exact=True).wait_for()
+        page.reload()
+        page.get_by_role("button",name="Exhibits",exact=True).click()
+        assert "Q-101" in page.inner_text("main")
+        page.locator('nav a[href="/?desk=1"]').click()
+        page.wait_for_selector("#check #save")
+        assert page.inner_text("mark") == "ALPHA v0.3.5"
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.set_default_timeout(4000)
         page.wait_for_selector("#save")
@@ -121,4 +138,20 @@ with ExitStack() as stack:
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.context.close()
         print(width,"passed")
+    # A denied refresh must remove old reports as well as visible entries.
+    shared=browser.new_page()
+    shared.set_default_timeout(6000)
+    sample=dict(tag="07002",person="001",fullname="Private Sample",address="Test Lane",
+                division="Adult",group="Baking",section="Class 1 - Bread/Yeast",lot="4 · Rye Bread",
+                entry="Bread",description="Practice",award="")
+    shared.route("**/api/desk",lambda route: route.fulfill(json=dict(role="admin",revision=1,rows=[sample])))
+    shared.goto(url+"/?shared=1")
+    shared.click("#reports")
+    assert "Private Sample" in shared.inner_text("#tables")
+    shared.route("**/api/desk",lambda route: route.fulfill(status=403,json=dict(error="Access denied")))
+    shared.once("dialog",lambda d:d.accept())
+    shared.click("#refresh")
+    shared.wait_for_selector("#signin")
+    assert "Private Sample" not in shared.content()
+    assert shared.locator("#entries,#book,#personDialog,#backups").count()==0
     browser.close()

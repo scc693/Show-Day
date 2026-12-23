@@ -14,11 +14,16 @@ let rows=[],revision=0,role='',busy=false,editing=null,active=null,view='check',
 const countPeople=list=>new Set(list.map(r=>r.person)).size
 
 async function remote(op) {
-  const response=await fetch('/api/desk',op?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(op)}:{cache:'no-store'})
+  const response=await fetch('/api/desk',{cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(20000),
+    ...(op?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(op)}:{})})
+  if(response.type==='opaqueredirect' || [401,403].includes(response.status))
+    throw Object.assign(Error('Shared access ended. Sign in again.'),{denied:true})
   if(!response.headers.get('content-type')?.includes('application/json'))
     throw new Error('Shared desk unavailable. Sign in through Access or check the deployment.')
   const result=await response.json()
   check(response.ok,result.error||'Save failed. Refresh first.')
+  if(role && role!==result.role)
+    throw Object.assign(Error('Your role changed. Reopen the shared desk.'),{denied:true})
   return result
 }
 async function sync(op,done) {
@@ -46,6 +51,18 @@ async function sync(op,done) {
     render()
     done?.()
   } catch(e) {
+    if(shared && e.denied){
+      // Remove private forms, printed reports, saved file previews and dialog contents together.
+      rows=[]
+      role=''
+      editing=pending=null
+      stopCamera()
+      $('personDialog').close()
+      const signin=$('signin')
+      signin.hidden=false
+      document.querySelector('main').replaceChildren(el('p',e.message),signin)
+      return
+    }
     if(shared && !role) $('signin').hidden=false
     if(!role) $('location').textContent=shared?'Shared desk unavailable':'Local desk unavailable'
     notice(e.message)
@@ -54,7 +71,7 @@ async function sync(op,done) {
     else tell(e.message)
   } finally {
     document.querySelector('main').inert=false
-    $('refresh').disabled=false
+    if($('refresh')) $('refresh').disabled=false
     busy=false
   }
 }
@@ -396,6 +413,7 @@ function stopCamera(){
   reader?.terminate()
   video.srcObject?.getTracks().forEach(track=>track.stop())
   video.srcObject=null
+  if(!$('scanner'))return
   $('scanner').hidden=true
   $('start').disabled=false
   $('grab').disabled=false

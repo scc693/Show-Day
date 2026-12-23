@@ -118,7 +118,13 @@ test('shared API fails closed and accepts signed Access roles only',async t=>{
   assert.equal((await worker.fetch(new Request(url),env)).status,403)
   const key=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify'])
   const pub=await crypto.subtle.exportKey('jwk',key.publicKey)
-  t.mock.method(globalThis,'fetch',async()=>Response.json({keys:[{...pub,kid:'test'}]}))
+  let redirect=false
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    assert.equal(url,env.ACCESS_ISSUER+'/cdn-cgi/access/certs')
+    assert.equal(options.redirect,'manual')
+    if(redirect)return Response.redirect('https://other.example.org/',302)
+    return Response.json({keys:[{...pub,kid:'test'}]})
+  })
   const encode=x=>Buffer.from(JSON.stringify(x)).toString('base64url')
   const request=async(overrides={},op=null)=>{
     const msg=encode({alg:'RS256',kid:'test'})+'.'+encode({type:'app',aud:['demo'],iss:env.ACCESS_ISSUER,sub:'2',email:'judge@example.org',exp:Date.now()/1000+60,...overrides})
@@ -126,6 +132,21 @@ test('shared API fails closed and accepts signed Access roles only',async t=>{
     return new Request(url,{method:op?'POST':'GET',headers:{Origin:new URL(url).origin,'Content-Type':'application/json','Cf-Access-Jwt-Assertion':msg+'.'+Buffer.from(sig).toString('base64url')},body:op?JSON.stringify(op):undefined})
   }
   await change(env.DB,desk,{...save(base),revision:0})
+  redirect=true
+  assert.equal(await authenticate(await request(),env),null)
+  redirect=false
+  const signed=await request()
+  const streamRequest=body=>new Request(url,{method:'POST',headers:signed.headers,body,duplex:'half'})
+  let cancelled=false
+  const large=new ReadableStream({
+    pull(controller){controller.enqueue(new Uint8Array(1024*1024))},
+    cancel(){cancelled=true}
+  })
+  assert.equal((await worker.fetch(streamRequest(large),env)).status,413)
+  assert.equal(cancelled,true)
+  assert.equal((await worker.fetch(streamRequest(new Uint8Array([0xff])),env)).status,400)
+  assert.equal((await worker.fetch(streamRequest(null),env)).status,400)
+  assert.equal((await snapshot(env.DB)).revision,1)
   const signIn=await worker.fetch(new Request('https://test.example/api/login',await request()),env)
   assert.equal(signIn.status,303)
   assert.equal(signIn.headers.get('Location'),'/?shared=1')
@@ -157,4 +178,15 @@ test('readiness checks the database schema without serving any rows',async()=>{
   assert.equal((await worker.fetch(req,{})).status,503)
   env.DB.d.exec('DROP TABLE events')
   assert.equal((await worker.fetch(req,env)).status,503)
+})
+
+test('a single-tag correction cannot claim a name change that D1 never saved',async()=>{
+  const db=database()
+  await change(db,desk,{...save(base),revision:0})
+  const op={...save({...base,fullname:'Different'},base.tag),revision:1}
+  assert.throws(()=>apply([base],op,'desk'),/exhibitor/i)
+  await assert.rejects(change(db,desk,op),/exhibitor/i)
+  assert.deepEqual(await snapshot(db),{rows:[base],revision:1})
+  const update=await change(db,desk,{action:'person',person:base.person,fullname:'Updated',address:base.address,revision:1})
+  assert.deepEqual(await snapshot(db),update)
 })
