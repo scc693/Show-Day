@@ -1,5 +1,7 @@
 # Show Day · Canary Build
 
+[Contributor rules](AGENTS.md) · [Development workflow](docs/DEVELOPMENT.md) · [Release runbook](DEPLOYMENT.md)
+
 Benewah County Fair · Indoor Open Class
 
 **[Read the two-phone testing guide on GitHub](docs/staging-guide.md)** · [View the seven-page PDF](docs/Show-Day-SD8-staging-guide.pdf)
@@ -8,9 +10,9 @@ Benewah County Fair · Indoor Open Class
 
 Allow about 25 minutes. Use two phones, separate approved accounts and fictional records. Check that both phones show **Shared · admin** and a revision number. Tap **Refresh** to see the other phone’s changes. The guide includes one deliberate exception to test a conflicting save.
 
-## What’s live on staging
+## Canary release line
 
-The `Canary-Build` development branch includes SD8-01 and SD8-02. Staging runs the application from [6766fc1](https://github.com/scc693/Show-Day/commit/6766fc174f1d3027858633bcc9760069079d6d76) with shared protocol 5 and D1 migration `0005_receipts.sql`. Close older tabs before testing. **Practice only.** Production is unchanged and live fair use still needs approval.
+The `Canary-Build` development branch includes SD8-01 and SD8-02. The shared desk uses protocol 5 and D1 migration `0005_receipts.sql`. Check the short SHA under Help against the active [staging health response](https://showday-staging.clearteck.org/healthz) and the successful Canary push run. Close older tabs before testing. **Practice only.** Production is unchanged and live fair use still needs approval.
 
 - Check-ins, exhibit corrections, shift claims, booth reservations and class releases now have server receipts. A confirmed save shows its original fair-local time, even after another station saves.
 - Desk users can correct descriptions without access to judging decisions. Changes that invalidate results still require an administrator.

@@ -1,3 +1,4 @@
+import {buildLabel} from './build.js'
 import {books,backups} from './books.js'
 import {find,latest,fairNow} from './fair.js'
 import {maps,vendors} from './hall.js'
@@ -101,7 +102,7 @@ function guide(i=0){
     button('Skip',()=>tour.close(),'mint'),button(i===5?'Finish':'Next',()=>i===5?tour.close():guide(i+1)))
   if(!tour.open)tour.showModal()
 }
-help.append(el('small','Show Day v0.4.0'))
+help.append(el('small','Show Day v0.4.0 · '+buildLabel))
 help.prepend(button('Walkthrough',()=>guide()))
 const menu=el('dialog','',{className:'menu'})
 const openMenu=button('Menu',()=>menu.showModal(),'menu-toggle')

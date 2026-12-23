@@ -1,3 +1,4 @@
+import {healthIdentity} from './identity.js'
 import {sharedDesk,Conflict,Invalid} from './db.js'
 import {tables,rights,Denied} from '../public/fair.js'
 
@@ -77,7 +78,7 @@ export default {
         for(const [type,names] of Object.entries(required)){
           if(names.some(name=>!schema.results.some(r=>r.type===type && r.name===name)))return send({ok:false},503)
         }
-        return send({ok:true,release:env.RELEASE||'local'})
+        return send(await healthIdentity(env,url))
       } catch {
         return send({ok:false},503)
       }
