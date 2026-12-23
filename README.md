@@ -1,4 +1,10 @@
-# Show Day · Canary Build
+# Show Day · Canary · stress testing and fixes
+
+[Sign in to semi-live staging](https://showday-staging.clearteck.org/api/login) with an approved tester account. Use synthetic data. Merging here triggers a live staging build.
+
+[Branch policy](BRANCHES.md) · [Contributor instructions](AGENTS.md)
+
+## Application reference
 
 [Contributor rules](AGENTS.md) · [Development workflow](docs/DEVELOPMENT.md) · [Release runbook](DEPLOYMENT.md)
 

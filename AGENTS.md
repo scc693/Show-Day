@@ -1,11 +1,15 @@
-# Show Day contributor instructions
+# Show Day · Canary · stress testing and fixes instructions
+
+Accept scoped feature candidates and reproducible defects. Record device, concurrency, latency, failed operations and reconciliation. Bound stress runs and stop on errors or data drift. Never load-test production. Verify signed-in health, role, revision, Help build and the exact successful push. Return fixes to feature. Require separate sign-off before promotion.
+
+Read [the branch policy](BRANCHES.md) before work. It governs routing and promotion.
 
 Read [the development guide](docs/DEVELOPMENT.md) and [the release runbook](DEPLOYMENT.md) first. These rules apply to every directory and to human and automated contributors.
 
 ## Start safely
 
 - Confirm the repository, branch, upstream SHA and working tree. Preserve unrelated edits. Never reset someone else's work, force-push, rewrite a released commit or silently resolve a schema conflict.
-- Develop on short-lived branches from `Canary-Build`. Target that branch in the pull request. Reserve `main` for reviewed promotions and explicitly scoped maintenance. Carry relevant maintenance fixes forward. Keep the legacy writer away from the upgraded database.
+- Route experiments to skunkworks, discussed user needs to feature and release rehearsal or defect fixes to Canary-Build. For main PRs verify the snapshot-ready check and the exact backup/current tree. Confirm rotation after merge.
 - Reproduce a bug before fixing it. Add a regression test. Keep changes narrow and use synthetic examples with anonymous exhibit text. Never copy private data, backups, credentials, Access assertions or organization settings into Git, test fixtures, screenshots, issues or logs.
 - Preserve browser-local practice, authenticated shared mode and the paper fallback. A failed shared operation must never switch to local storage or silently replay. Resolve uncertain writes by receipt or office reconciliation.
 - Verify authorization and current assignment server-side on every read, write and receipt lookup. Keep names, addresses and unrelated data out of recorder responses. Preserve leading-zero tags, stable exhibit IDs, immutable decision history, revision conflicts and atomic D1 writes.
