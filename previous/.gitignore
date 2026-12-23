@@ -1,0 +1,11 @@
+.env*
+.dev.vars*
+.wrangler/
+node_modules/
+.venv/
+__pycache__/
+*.sqlite*
+*.zip
+*.csv
+.DS_Store
+.codex/

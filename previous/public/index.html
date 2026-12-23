@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Show Day · Exhibit check-in</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f5ee;color:#173f38;font:16px/1.5 system-ui}
+header{background:#103e36;color:white}
+nav,main{max-width:1080px;margin:auto;padding:22px 5%}
+nav,.line,article{display:flex;align-items:center;justify-content:space-between;gap:10px}
+nav strong{font:bold 28px Georgia}
+mark{background:#ffcb70;border-radius:6px;padding:5px 10px;font:bold 13px monospace}
+small,label{display:block;font-weight:650;font-size:14px}
+small{letter-spacing:2px;color:#41685c;margin-top:20px}
+h1,h2{font: bold clamp(34px,5vw,54px) Georgia;margin:8px 0}
+h2{font-size:26px}
+p{margin:8px 0 26px}
+.grid{display:grid;grid-template-columns:4fr 5fr;gap:24px;align-items:start}
+section,form{padding:24px;border:1px solid #d7ded4;background:white;border-radius:16px;box-shadow:0 4px 16px #163f3608}
+select,button{font:inherit;color:inherit;border:1px solid #b8c9bf;border-radius:8px;background:white;padding:11px;min-height:46px}
+select,label{width:100%;margin-top:14px}
+select{margin-top:5px;font-size:16px;font-weight:450}
+button{cursor:pointer;font-size:14px;font-weight:650}
+button:hover{background:#f3eddc}
+button:disabled{opacity:.5;cursor:default}
+#save{background:#12614f;color:white;font-size:16px;margin-top:20px;width:100%}
+#save:hover{background:#103e36}
+#status{font-weight:600;color:#914019;margin-top:12px}
+#status:empty{margin:0}
+article{border-top:1px solid #e1e6de;padding:16px 0;font-size:14px}
+article strong{display:block;font: bold 17px monospace;margin-bottom:4px}
+#empty{background:#f6f7f2;padding:34px 10px;text-align:center;border-radius:10px;margin:18px 0}
+svg{display:block;margin:0 auto 16px}
+#count{background:#e1f1e7;border-radius:20px;padding:4px 14px}
+#cancel{margin-top:10px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}section,form{padding:18px}}
+input{font:inherit;width:100%;padding:11px;border:1px solid #b8c9bf;border-radius:8px;margin:5px 0}
+[hidden]{display:none!important}
+#judge{max-width:580px;margin:auto}
+#camera{position:relative;margin:14px 0}
+video{width:100%;display:block}
+#camera:after{content:"";position:absolute;inset:38% 20%;border:2px solid gold;box-shadow:0 0 0 100vmax #0006}
+#camera{overflow:hidden}
+#awards{display:flex;flex-wrap:wrap;gap:8px}
+[aria-pressed=true],#grab{background:#12614f;color:white}
+#receipt{font-weight:bold;margin:14px 0}
+</style>
+<link rel="stylesheet" href="desk.css">
+<header><nav><strong>✺ Show Day</strong><mark>ALPHA v0.3.5</mark></nav></header>
+<main>
+<small>BENEWAH COUNTY FAIR · PRACTICE</small>
+<div class="line banner"><b id="location">Opening desk…</b><button id="refresh">Refresh desk</button></div>
+<h1 id="title">Exhibit check-in</h1>
+<button id="desk" hidden aria-pressed="true">Check-in</button> <button id="blind" hidden>Judging</button>
+<button id="reports" hidden>Books &amp; awards</button>
+<p class="intro">2026 Open Class indoor practice · Use fictional data only. Keep names out of entries and descriptions.</p>
+<div role="status" id="notice"></div>
+<p id="signin" hidden><a href="/api/login">Sign in to the shared desk</a> · <a href="/">Open local practice</a></p>
+<section id="judge" hidden>
+<h2>Find an exhibit</h2>
+<form id="lookup" style="box-shadow:none;border:0;padding:0">
+<label>Tag number<input id="number" placeholder="07002" inputmode="numeric" required pattern="[0-9]{5}" maxlength="5"></label>
+<button>Open exhibit</button> <button type="button" id="start">Use camera</button>
+</form>
+<div id="scanner" hidden>
+Keep the five digits level and centered inside the box.
+<div id="camera"><video autoplay playsinline muted></video></div>
+<button id="grab">Read tag</button> <button id="stop">Close camera</button>
+</div>
+<div id="receipt" role="status"></div>
+<div id="exhibit" hidden><h2 id="code"></h2><p id="details"></p>
+<b>Result · saves on tap</b><div id="awards"></div></div>
+</section>
+<div class="grid" id="check" hidden>
+<form>
+<h2 id="heading">New exhibit</h2>
+<label>Tag number<input id="tag" inputmode="numeric" pattern="[0-9]{5}" required maxlength="5" value="07002">
+</label><label>Division<select id="division"><option>Adult</option><option>Youth</option><option value="Open">Legacy · Open</option><option value="Junior">Legacy · Junior</option></select></label>
+<label>Department<select id="group"></select></label>
+<label>Class<select id="section"></select></label>
+<label>Lot or category<select id="lot"></select></label>
+<label>Entry<input id="entry" required maxlength="48" placeholder="Short exhibit title"></label>
+<label>Description<input id="description" required maxlength="120" placeholder="Anonymous identifying details"></label>
+<label>Exhibitor no.<input id="person" required inputmode="numeric" pattern="[0-9]{1,10}" maxlength="10" value="101"></label>
+<label>Name<input id="fullname" required maxlength="64" value="Sample A"></label>
+<label>Address<input id="address" required maxlength="100" value="1 Practice Lane"></label>
+<div id="linked"></div>
+<button id="save">Check in exhibit</button>
+<button type="button" id="cancel" hidden>Cancel correction</button>
+<div role="status" id="status"></div>
+</form>
+<section>
+<div class="line"><h2>Checked in</h2><b id="count">0</b></div>
+<label>Find by tag, exhibitor or entry<input type="search" id="search" placeholder="07002, name or item"></label>
+<div class="filters"><label>Department<select id="filter"></select></label><label>Result<select id="result"><option>All results</option><option>Unjudged</option><option>Judged</option><option>No award</option><option>Winners</option></select></label></div>
+<p id="summary"></p>
+<div id="empty">
+<svg width="90" height="72" viewBox="0 0 90 72" aria-hidden="true" stroke="#174a40" stroke-width="2.5" fill="none">
+<path d="M15 22Q4 0 31 14L42 24" />
+<g transform="rotate(-12 45 36)">
+<path fill="#ffca73" d="M9 35L28 14H79V58H28Z"/>
+<circle fill="white" cx="25" cy="35" r="5"/>
+<path d="M41 28H68M41 36H68M41 44H55"/></g></svg>
+<b>No exhibits yet</b><br>Check in a sample tag to start the list.</div>
+<div id="entries"></div>
+<div class="line"><button id="export">Report CSV</button><button id="reset">Reset local desk</button></div>
+<details id="backups"><summary>Backup &amp; restore</summary>
+<p>Full copies contain names, addresses and awards. Keep these files private. Restore only to an empty desk. Keep an original copy before changing anything.</p>
+<button id="zip">Save ZIP</button> <button id="csv">Save full CSV</button>
+<label>Restore a v0.3 ZIP or full CSV<input type="file" id="file" accept=".csv,.zip"></label>
+<output id="preview"></output>
+<button id="restore" disabled>Restore backup</button>
+</details>
+</section></div>
+<section id="book" hidden>
+<h2>Superintendent’s entry book</h2>
+<p id="range"></p>
+<div class="line"><button id="print">Print book</button><button id="awardcsv">Awards CSV</button><button id="classcsv">Class totals</button><button id="personcsv">Exhibitor totals</button><button id="back">Change filters</button></div>
+<p id="totals"></p>
+<details id="review"><summary>Reconcile judging by class</summary>
+<p>Counts use the current filters. Adult places and youth ribbon colors share columns. A completed class can have unfilled placements.</p>
+<div id="reconciliation"></div></details>
+<div id="tables"></div>
+</section>
+<dialog id="personDialog"><form id="profile">
+<h2 id="personTitle"></h2>
+<label>Name<input id="newName" required maxlength="64"></label>
+<label>Address<input id="newAddress" required maxlength="100"></label>
+<p id="affected"></p><p id="profileError" role="alert"></p>
+<button>Update linked tags</button> <button type="button" id="dismiss">Cancel</button>
+</form></dialog></main>
+<script type="module">
+const params = new URLSearchParams(location.search)
+if (params.has('shared') || params.has('desk')) {
+  if (!params.has('shared')) {
+    const home = document.createElement('a')
+    home.href = '/'
+    home.textContent = '← Practice hub'
+    document.querySelector('main').prepend(home)
+  }
+  await import('./app.js')
+} else {
+  document.querySelectorAll('style,link[rel=stylesheet]').forEach(node => node.remove())
+  document.body.replaceChildren()
+  document.title = 'Show-Day · Practice'
+  const css = document.createElement('link')
+  css.rel = 'stylesheet'
+  css.href = './practice.css'
+  document.head.append(css)
+  await import('./practice.js')
+}
+</script></html>
