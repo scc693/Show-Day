@@ -394,3 +394,24 @@ test('a second recorder cannot read or submit another seat’s draft',async()=>{
   await assert.rejects(f.run({action:'submit',session:t.id,id,choice:'First',readBack:true,tag:quilt.tag,version:1},lee))
   assert.deepEqual(await snapshot(f.db),f.s)
 })
+
+test('a large archive is local-only even if a shared request asks for a larger limit',async()=>{
+  const {initial,transition,recover,localArchiveLimit}=await import('../public/fair.js')
+  const s=initial()
+  const sample={time:'2026-12-23T10:00:00.000Z',actor:'office',action:'status',affected:'old',reason:'A'.repeat(220)}
+  s.history=Array.from({length:19000},(_,i)=>({...sample,id:'event-'+i}))
+  const archive=full(s)
+  assert.ok(Buffer.byteLength(JSON.stringify(archive))>6*1024*1024)
+  assert.throws(()=>recover(archive),/6 MiB/)
+  const op={action:'recover',archive,local:true}
+  const f=fixture()
+  await assert.rejects(f.run(op),/6 MiB/)
+  assert.equal((await snapshot(f.db)).revision,0)
+  const restored=transition(initial(),admin,op,{local:true})
+  assert.equal(restored.history.length,19001)
+  const remaining=localArchiveLimit-Buffer.byteLength(JSON.stringify(archive))
+  archive.data.history[0].reason+='A'.repeat(remaining)
+  assert.equal(recover(archive,{local:true}).history.length,19000)
+  archive.data.history[0].reason+='B'
+  assert.throws(()=>recover(archive,{local:true}),/12 MiB/)
+})

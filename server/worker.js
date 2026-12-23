@@ -92,7 +92,8 @@ export default {
     if(!actor) return send({error:'Sign in through Access with an assigned fair role.'},403)
     if(login) return new Response(null,{status:303,headers:{Location:'/?shared=1','Cache-Control':'no-store'}})
     try {
-      if(!lookup && request.method==='GET') return send(await sharedDesk(env.DB,actor,url.origin))
+      const view=data=>send(actor.role==='admin'?{...data,canRestore:env.ISOLATED_RESTORE==='yes'}:data)
+      if(!lookup && request.method==='GET') return view(await sharedDesk(env.DB,actor,url.origin))
       if(request.method!=='POST') return send({error:'Unsupported method.'},405)
       if(request.headers.get('Origin')!==url.origin || request.headers.get('Content-Type')!=='application/json')
         return send({error:'Use the Show Day form.'},403)
@@ -101,7 +102,7 @@ export default {
       const op=JSON.parse(body)
       if(!op || typeof op.action!=='string' || !rights[actor.role]?.includes(op.action)) return send({error:'Not authorized.'},403)
       if(['recover','restore'].includes(op.action) && env.ISOLATED_RESTORE!=='yes') return send({error:'Restore requires an isolated target.'},403)
-      return send(await sharedDesk(env.DB,actor,url.origin,op,lookup))
+      return view(await sharedDesk(env.DB,actor,url.origin,op,lookup))
     } catch(e) {
       if(e instanceof Denied) return send({error:e.message},403)
       if(e instanceof Conflict) return send({error:e.message},409)

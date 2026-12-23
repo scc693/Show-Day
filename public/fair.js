@@ -61,7 +61,8 @@ export const rights={
   admin:['save','person','restore','status','staff','judge','session','assign','handoff','location','move','vendor','reserve','return','review','release','reopen','recover','zone'],
   desk:['save','person','status'],judge:['claim','accept','takeover','draft','submit']
 }
-export function transition(state,actor,op){
+// The trusted caller chooses local capacity. Never take this flag from op.
+export function transition(state,actor,op,{local=false}={}){
   const s=structuredClone(state),{action}=op
   check(!op.id || typeof op.id==='string' && /^[\w-]{1,80}$/.test(op.id),'Invalid ID.')
   const p=member(s,actor)
@@ -301,7 +302,7 @@ export function transition(state,actor,op){
     }
     case 'recover':
       empty()
-      Object.assign(s,recover(op.archive))
+      Object.assign(s,recover(op.archive,{local}))
       break
     default: throw Error('Unknown operation.')
   }
@@ -355,8 +356,13 @@ export function full(s){
   const counts=Object.fromEntries(collections.map(k=>[k,data[k].length]))
   return {format:'show-day/4',revision:s.revision,counts,data}
 }
-export function recover(archive){
-  check(archive?.format==='show-day/4' && new TextEncoder().encode(JSON.stringify(archive)).length<=6*1024*1024,'Unsupported or oversized backup.')
+export const sharedArchiveLimit=6*1024*1024
+export const localArchiveLimit=12*1024*1024
+export function recover(archive,{local=false}={}){
+  check(archive?.format==='show-day/4','Unsupported backup format.')
+  const limit=local?localArchiveLimit:sharedArchiveLimit
+  check(new TextEncoder().encode(JSON.stringify(archive)).length<=limit,
+    local?'Full backup exceeds the 12 MiB local limit.':'Shared restore exceeds 6 MiB. Use an empty local workspace.')
   const data=structuredClone(archive.data)
   const s={}
   function unique(keys){
@@ -397,9 +403,10 @@ export function recover(archive){
     const t=find(s.sessions,a.session)
     check(t && typeof a.accepted==='boolean' && find(s.staff,a.staff) && (!a.next || find(s.staff,a.next)) && Number.isInteger(a.number) && a.number>0 && a.number<=t.capacity,'Invalid seat.')
   }
+  const exhibits=new Map(s.rows.map(r=>[r.id,r]))
   const previous=new Map()
   for(const d of s.decisions){
-    const r=find(s.rows,d.exhibit),t=find(s.sessions,d.session),prev=previous.get(d.exhibit)
+    const r=exhibits.get(d.exhibit),t=find(s.sessions,d.session),prev=previous.get(d.exhibit)
     check(r && t && find(s.staff,d.recorder) && choices(t.division).includes(d.choice) &&
       d.version===(prev?.version||0)+1,'Invalid decision reference.')
     if(d.seat!==undefined)check(find(s.seats,d.seat)?.session===t.id,'Invalid decision seat.')
