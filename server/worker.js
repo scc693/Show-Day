@@ -1,3 +1,4 @@
+import {healthIdentity} from './identity.js'
 import {snapshot,change,visible,Conflict,Invalid} from './db.js'
 import {allowed} from '../public/rules.js'
 
@@ -58,7 +59,7 @@ export default {
       try {
         // Resolve the live joins and the revision table without returning fair data.
         await env.DB.prepare('SELECT e.tag, p.person, v.revision FROM entries e JOIN exhibitors p USING(person) CROSS JOIN events v LIMIT 0').all()
-        return send({ok:true,release:env.RELEASE||'local'})
+        return send(await healthIdentity(env,url))
       } catch {
         return send({ok:false},503)
       }

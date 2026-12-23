@@ -1,25 +1,54 @@
-# Staging and release
+# Show Day release runbook
 
-The versioned deployment.json is a project manifest for the Workers API. It is not a CLI configuration. The production site must stay on its current release until staging checks pass and a release is authorized.
+Read [AGENTS.md](AGENTS.md) and [the development workflow](docs/DEVELOPMENT.md). The versioned `deployment.json` describes the Workers API bundle. Run the release tool with Node 24 from a clean Git checkout. Do not deploy with a hand-built manifest.
 
-## Environment inventory
-
-| Environment | Intended Worker | D1 database | Entry point |
+| Lane | Worker and custom domain | D1 | Trigger |
 | --- | --- | --- | --- |
-| Staging | showday-staging | showday-staging | server/worker.js |
-| Production | showday | showday-production | server/worker.js |
+| Canary-Build | [showday-staging](https://showday-staging.clearteck.org/api/login) | showday-staging | Cloudflare Workers Builds on this branch only |
+| main | [showday](https://showday.clearteck.org/) | showday-production | Owner-approved manual release only |
+| Other branches and pull requests | None | Disposable SQLite fixtures | Tests only |
 
-Both databases received migrations/0001_fair.sql at baseline initialization. They are separate, single-fair datasets. Do not point a staging Worker at production. Binding IDs in deployment.json are resource identifiers. Credentials, Access secrets and volunteer identities belong outside the repository.
+## Preflight
 
-## Prepare staging
+- Inspect the active deployment and record the version receiving 100% of traffic, current release, DB ID, migration level, Access gate and prior compatible rollback target. Stop on split traffic. The latest upload can be inactive.
+- Keep a verified private recovery point and rehearse restoration before changing data or schema. For a promotion, capture a fresh private backup, verify it independently and suspend incompatible writers. Never upload backups into the repository.
+- Check the actual database against the migration inventory. Staging uses 0001 through 0005 and protocol 5. Production remains on the legacy line until a separate cutover. The release script checks the Git migrations tree against the pinned target. That check cannot inspect live SQL. Do not repin just to bypass a mismatch.
+- Keep the entire staging host behind Access. Production protects `/api/*`. Verify the custom host, audience and team issuer independently. Disable workers.dev and preview routes. Maintain role mappings outside Git. Staging tester configuration stays on staging. Never enable `ISOLATED_RESTORE` on shared hosts.
 
-1. Run the test commands in README.md. Use the matching Worker, assets directory, compatibility date and bindings from deployment.json. For a fresh D1 database run the migration once and verify the exhibitors, entries and events tables plus the adult_placing index.
-2. Configure a dedicated Cloudflare Access application on the staging hostname, including /api/*, with a restrictive allowlist. Keep alternate and preview URLs disabled or protected. Obtain that application's audience and the account team issuer. Use separate Access audiences for staging and production.
-3. Set ACCESS_ISSUER to the HTTPS team origin ending in .cloudflareaccess.com with no trailing slash, ACCESS_AUD to the application audience, and ROLES_JSON to a secret JSON object mapping lowercase authorized email addresses to admin, desk or judge. The API denies missing configuration, unsigned requests, unknown identities, expired tokens and audience mismatches. Do not assign roles from a request body.
-4. Package server/worker.js as the main ES module with server/db.js, public/rules.js and public/catalog.js as additional JavaScript modules, preserving relative paths. Upload public/ as static assets. Include the assets completion JWT and both ASSETS and DB bindings in Worker version metadata. Keep /api/desk on the Worker and use no static SPA fallback. Set the RELEASE text binding to the Git commit SHA. GET /healthz must return HTTP 200 with that release and ok set to true. Retain all three runtime settings during uploads.
-5. Open /api/login through Access to sign in and continue to /?shared=1. The banner must show Shared, the intended role and a revision. Plain / is local practice even when a D1 binding exists. Never treat a successful local test as a shared test.
+## Staging automation
 
-## Role checks
+In Workers Builds connect `scc693/Show-Day` to `showday-staging`, include only the exact branch `Canary-Build`, include all paths, use repository root and set `NODE_VERSION=24`. Use a managed build credential. Never put tokens in GitHub source or print environment values.
+
+| Setting | Value |
+| --- | --- |
+| Build command | `node --test tests/*.test.js` |
+| Deploy command | `node tools/release.mjs deploy staging` |
+| Read-only local plan | `node tools/release.mjs plan staging` |
+
+1. Merge the reviewed commit. Workers Builds and the GitHub push checks start independently. The deployment command waits for a successful `test.yml` push run on the exact GitHub SHA. An unavailable GitHub API, failed tests, timeout or a moved branch blocks release. Retry the current commit in Workers Builds after correcting the cause.
+2. The tool packages tracked blobs from that commit. It calculates a source bundle fingerprint over the modules, source asset manifest, entry point, runtime date and migration tree. It stamps the environment and 12-character SHA into the browser build label, hashes the resulting asset manifest and writes `/release.json` last. The marker excludes itself from the manifest digest.
+3. The release binding is the full 40-character SHA. The metadata binding and static marker also carry the environment, Git tree, migration tree, asset digest and source bundle fingerprint. All Worker modules are uploaded together with the matching static assets. The tool inherits Access and role settings from the active version by ID, validates D1 and reserves `/api/*` and `/healthz` for the Worker.
+4. Before switching traffic, the tool reads the inactive version back, compares every module, validates bindings and routing, and rechecks GitHub and the existing deployment. It verifies the resulting active version. A failed final health check can occur after traffic moved. Inspect the active deployment before retrying.
+5. A signed-out redirect to Cloudflare Access only verifies the gate. Sign in with an approved test account. Compare [staging health](https://showday-staging.clearteck.org/healthz), [the static marker](https://showday-staging.clearteck.org/release.json) and the GitHub commit. Health must return 200, `ok=true` and matching identity fields. It checks D1 and reads the marker through the Worker asset binding. Verify the browser build label after a fresh load, then the Shared role and revision. Local practice is separate.
+
+## Production gate
+
+There is no automatic production deployment. Keep production credentials outside Workers Builds and source control. Before approval, verify the exact main push run, the active accepted staging SHA, matching source bundle, database readiness, role tests, backup, rollback and device sign-off. Record the owner's approval of the full main SHA. Review the plan from that clean checkout. In an authorized operator session with Cloudflare account ID and API token supplied securely, use the following commands only after those checks.
+
+```sh
+node tools/release.mjs plan production
+node tools/release.mjs deploy production --approve-production "$APPROVED_MAIN_SHA" "$ACCEPTED_STAGING_SHA"
+```
+
+The approval arguments pin the two commits. The owner approval itself is a human control. The command rejects Workers Builds execution, differing source bundles, a different staging release and an unreviewed schema change. Current release lines differ. Plan and authorize the migration separately before promoting Canary. Never run legacy writes against upgraded D1.
+
+## Verification and recovery
+
+- Record environment, tested SHA and tree, CI URL, build ID, active and previous Worker versions, deployment ID, D1 name, revision, marker digests, signed-in health, role checks and open items. Verify alternate URLs remain disabled. Check production health, public practice and protected shared mode separately after an authorized release.
+- If a release fails before activation, confirm the previous version is still serving. Preserve the failure evidence. If identity or permissions fail after activation, stop shared testing. Use an approved rollback to a verified compatible version or ship a reviewed forward fix. Repeat the checks. Rollback of a Worker does not rewind D1. Never overwrite or drop the live database.
+- Keep the private archive and any recovery credentials outside the incident report. Rehearse data recovery on a new isolated target and independently reconcile totals and permissions before authorizing a traffic change.
+
+## Legacy desk checks on isolated fixtures only
 
 | Role | Permissions |
 | --- | --- |
@@ -30,7 +59,3 @@ Both databases received migrations/0001_fair.sql at baseline initialization. The
 Use separate signed-in test profiles. Check in two fictional entries, refresh the judge view and record a result. Verify no identity fields in the judge response. Attempt a stale update from a second device, refresh and verify the result survived. Confirm the desk cannot change an awarded class. Rehearse a backup in an empty local profile and compare counts and award totals. Verify the shared data remains unchanged.
 
 A D1 batch writes a unique increasing revision before the entry updates. A conflict rolls back the batch. Events record actor subject, revision, action, time and a limited summary. They do not preserve complete before-images of every field. Data refresh is manual. Confirm that the target account's D1 query limits accommodate the planned restore size.
-
-## Release and rollback
-
-After staging acceptance, record the previous Worker version and take a verified full manual backup. Publish the tested revision using production bindings, its own Access application and role settings. Verify HTTPS at showday.clearteck.org, test both modes and record the Worker version with the Git commit. A rollback restores the previous Worker version only. Never drop tables or overwrite records as part of a Worker rollback. If reverting to the static v0.2 application, keep v0.3 data isolated and avoid opening the same local practice profile with both versions.

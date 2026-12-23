@@ -1,5 +1,7 @@
 # Show Day · Alpha v0.3.5
 
+[Contributor rules](AGENTS.md) · [Development workflow](docs/DEVELOPMENT.md) · [Release runbook](DEPLOYMENT.md)
+
 Benewah County Fair indoor Open Class practice desk. Use synthetic records only. This baseline brings check-in, exhibitor management, judging, books, CSV reports, manual backups and a role-restricted shared API into one release. Publishing the static folder alone enables local practice only.
 
 ## Run a practice desk
