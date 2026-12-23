@@ -1,5 +1,5 @@
 import {healthIdentity} from './identity.js'
-import {sharedDesk,Conflict,Invalid} from './db.js'
+import {sharedDesk,revision,Conflict,Invalid} from './db.js'
 import {tables,rights,Denied} from '../public/fair.js'
 
 const send=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
@@ -86,13 +86,18 @@ export default {
     if(!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request)
     const login=url.pathname==='/api/login' && request.method==='GET'
     const lookup=url.pathname==='/api/receipt'
-    if(!login && !lookup && url.pathname!=='/api/desk') return send({error:'Unknown route.'},404)
+    const checkRevision=url.pathname==='/api/revision'
+    if(!login && !lookup && !checkRevision && url.pathname!=='/api/desk') return send({error:'Unknown route.'},404)
     if(!env.DB || !env.ACCESS_AUD || !env.ACCESS_ISSUER || !env.ROLES_JSON)
       return send({error:'Shared desk is not configured.'},503)
     const actor=await authenticate(request,env).catch(()=>null)
     if(!actor) return send({error:'Sign in through Access with an assigned fair role.'},403)
     if(login) return new Response(null,{status:303,headers:{Location:'/?shared=1','Cache-Control':'no-store'}})
     try {
+      if(checkRevision){
+        if(request.method!=='GET')return send({error:'Unsupported method.'},405)
+        return send(await revision(env.DB,actor,url.origin,url.searchParams.get('session')))
+      }
       const view=data=>send(actor.role==='admin'?{...data,canRestore:env.ISOLATED_RESTORE==='yes'}:data)
       if(!lookup && request.method==='GET') return view(await sharedDesk(env.DB,actor,url.origin))
       if(request.method!=='POST') return send({error:'Unsupported method.'},405)
@@ -106,6 +111,10 @@ export default {
       return view(await sharedDesk(env.DB,actor,url.origin,op,lookup))
     } catch(e) {
       if(e instanceof Denied) return send({error:e.message},403)
+      if(checkRevision){
+        if(e instanceof Invalid) return send({error:e.message},422)
+        return send({error:'Revision unavailable. Try again.'},503)
+      }
       if(e instanceof Conflict) return send({error:e.message},409)
       if(e instanceof Invalid) return send({error:e.message},422)
       if(e instanceof SyntaxError) return send({error:'Invalid input.'},400)
