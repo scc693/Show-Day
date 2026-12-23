@@ -50,6 +50,21 @@ const actorScope=(origin,actor)=>digest(['benewah-2026',origin,actor.id,actor.ro
 // Every assignment mutation commits an event. A recorder can also recheck
 // one session at the same snapshot without enumerating seats or offers.
 export async function revision(db,actor,origin,session=null){
+  return (await readHead(db,actor,origin,session)).metadata
+}
+
+export async function exhibit(db,actor,origin,tags){
+  if(!['desk','admin'].includes(actor.role))throw new Denied('Not authorized.')
+  const valid=tags.length===1 && /^[0-9]{5}$/.test(tags[0])
+  const queries=valid?[db.prepare(`SELECT id,tag,station,status,division,dept AS "group",
+    class_name AS section,lot,entry,description,award FROM entries WHERE tag=? LIMIT 1`).bind(tags[0])]:[]
+  const {metadata,extra}=await readHead(db,actor,origin,null,queries)
+  if(!valid)throw new Invalid('Expected one five-digit tag.')
+  return {...metadata,exhibit:extra[0].results[0]??null}
+}
+
+// Keep permission checks, revision and any projected row in one snapshot.
+async function readHead(db,actor,origin,session,queries=[]){
   const checkSession=session!==null && actor.role==='judge' && /^[\w-]{1,80}$/.test(session)
   const assignment=checkSession?`,
     json_type(a.data,'$.accepted') AS accepted, t.data->>'$.response' AS response,
@@ -67,14 +82,14 @@ export async function revision(db,actor,origin,session=null){
     ${joins}
     WHERE g.singleton=1`
   const args=checkSession?[actor.id,session]:[actor.id]
-  const [{results:[head]}]=await db.batch([db.prepare(sql).bind(...args)])
+  const [{results:[head]},...extra]=await db.batch([db.prepare(sql).bind(...args),...queries])
   if(!head || !/^[a-f0-9]{32}$/.test(head.generation))throw Error('Missing fair generation')
   const {generation,revision,active,expiry,training,zone}=head
   eligibleMember({settings:[{zone}]},head.id===null?null:{active:active==='true',expiry,trained:training==='true'},actor)
   if(session!==null && !checkSession)throw new Invalid('Invalid session check.')
   const result={generation,revision,role:actor.role,scope:await actorScope(origin,actor)}
   if(checkSession)result.assigned=head.accepted==='true' && head.response==='Confirmed' && !head.cancelled
-  return result
+  return {metadata:result,extra}
 }
 
 // HTTP entry point. A new database must never accept an old unresolved intent.
