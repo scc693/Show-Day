@@ -7,7 +7,7 @@ import {people,schedule} from './schedule.js'
 import {records,checkin} from './records.js'
 import {createStore} from './store.js'
 
-const shared=new URLSearchParams(location.search).has('shared')
+const shared=false
 const office={role:'admin',id:'practice'}
 let actor=office,store=createStore(shared,actor),state,page='Today',dirty=false
 let editedAfterSend=false
@@ -151,7 +151,6 @@ function failure(e){
     mode.textContent='Access denied'
   }
   tell(e.message)
-  if(!state && shared) status.append(el('a','Sign in',{href:'/api/login'}))
 }
 async function load(){
   const role=state?.role,scope=state?.scope
@@ -253,14 +252,8 @@ function render(){
   if(!views[page])page='Today'
   nav.replaceChildren(...Object.keys(views).map(p=>button(p,()=>go(p),p===page?'active':'')))
   nav.querySelector('.active')?.scrollIntoView({inline:'nearest',block:'nearest'})
-  function signIn(){
-    if(dirty && !confirm('Leave this form and sign in?'))return
-    location.assign('/api/login')
-  }
-  if(!shared)nav.append(button('Shared sign-in ↗',signIn))
   menu.replaceChildren(button('Close menu',()=>menu.close(),'gold'),...Object.keys(views).map(p=>
     button(p,()=>{menu.close();go(p)},p===page?'mint':'')))
-  if(!shared)menu.append(button('Shared sign-in ↗',signIn))
   content.replaceChildren(el('h1',page),...views[page]())
 }
 if(shared)window.addEventListener('online',()=>{

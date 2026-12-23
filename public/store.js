@@ -7,27 +7,7 @@ const issue=(message,stage)=>Object.assign(Error(message),{stage})
 const unknown=()=>issue('Outcome unknown. Refresh to check the save.','Checking save')
 const retryWindow=24*60*60*1000
 
-async function remote(op,lookup=false){
-  let response,result
-  try{
-    response=await fetch(lookup?'/api/receipt':'/api/desk',{
-      cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(lookup?4000:20000),
-      ...(op?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(op)}:{})
-    })
-    if(response.status===403 || response.status===401)
-      throw Object.assign(Error('Access denied. Sign in again.'),{status:403})
-    if(response.type==='opaqueredirect' || response.redirected || response.status>=300 && response.status<400)throw Object.assign(Error('Sign in again.'),{status:403})
-    if(response.status>=500)throw Error()
-    result=await response.json()
-  }catch(e){
-    if(e.status===403)throw e
-    throw op?unknown():Error('Shared desk unavailable. Check sign-in and connection.')
-  }
-  if(!response.ok && ![400,409,413,422].includes(response.status))throw unknown()
-  if(!response.ok)throw Object.assign(Error(result.error),{status:response.status})
-  if(!result.scope || !result.generation || !result.role || !Array.isArray(result.rows))throw unknown()
-  return result
-}
+async function remote(){throw Error('Shared mode is disabled in Skunkworks.')}
 
 // Origin-scoped storage, one key per operation so tabs cannot overwrite one
 // another. No form bodies, identity fields, tokens or practice database.
