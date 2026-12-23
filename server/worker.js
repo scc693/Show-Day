@@ -5,6 +5,30 @@ const send=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control
 const decode=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))
 const unpack=s=>JSON.parse(new TextDecoder().decode(decode(s)))
 
+// Bound actual bytes even when a streamed request has no Content-Length.
+async function readBody(request, limit) {
+  if(Number(request.headers.get('Content-Length'))>limit) return null
+  const reader=request.body?.getReader()
+  if(!reader) throw new SyntaxError('Missing input.')
+  const decoder=new TextDecoder('utf-8',{fatal:true})
+  let size=0, text=''
+  try {
+    for(;;){
+      const {value,done}=await reader.read()
+      if(done) break
+      size+=value.byteLength
+      if(size>limit){
+        await reader.cancel()
+        return null
+      }
+      try {text+=decoder.decode(value,{stream:true})}
+      catch {throw new SyntaxError('Invalid UTF-8.')}
+    }
+    try {return text+decoder.decode()}
+    catch {throw new SyntaxError('Invalid UTF-8.')}
+  } finally {reader.releaseLock()}
+}
+
 export async function authenticate(request,env) {
   const token=request.headers.get('Cf-Access-Jwt-Assertion')
   const {ACCESS_ISSUER:issuer,ACCESS_AUD:aud,ROLES_JSON:roles}=env
@@ -72,11 +96,9 @@ export default {
       if(request.method!=='POST') return send({error:'Unsupported method.'},405)
       if(request.headers.get('Origin')!==url.origin || request.headers.get('Content-Type')!=='application/json')
         return send({error:'Use the Show Day form.'},403)
-      const limit=8*1024*1024
-      if(Number(request.headers.get('Content-Length'))>limit) return send({error:'Request too large.'},413)
-      const body=await request.arrayBuffer()
-      if(body.byteLength>limit) return send({error:'Request too large.'},413)
-      const op=JSON.parse(new TextDecoder().decode(body))
+      const body=await readBody(request,8*1024*1024)
+      if(body===null) return send({error:'Request too large.'},413)
+      const op=JSON.parse(body)
       if(!op || typeof op.action!=='string' || !rights[actor.role]?.includes(op.action)) return send({error:'Not authorized.'},403)
       if(['recover','restore'].includes(op.action) && env.ISOLATED_RESTORE!=='yes') return send({error:'Restore requires an isolated target.'},403)
       return send(await sharedDesk(env.DB,actor,url.origin,op,lookup))

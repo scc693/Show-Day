@@ -42,7 +42,7 @@ export function books(s){
   const filters=el('form'),out=el('div','',{className:'agenda'})
   const query=field(filters,'search','Search','search','',false)
   const dept=field(filters,'department','Department',['All',...new Set(s.rows.map(r=>r.group))])
-  const result=field(filters,'result','Result',['All','Judged','Winners','No award','Unjudged'])
+  const result=field(filters,'result','Result',['All','Judged','Winners','No award','Unjudged','Missing','Withdrawn'])
   filters.onsubmit=e=>e.preventDefault()
   function render(){
     const list=s.rows.filter(r=>(dept.value==='All'||dept.value===r.group) &&
@@ -51,13 +51,15 @@ export function books(s){
     const {classes,people}=reconcile(list)
     const rows=list.map(r=>({...r,station:station(s,r.station),result:label(r),potentialUSD:value(r)}))
     function exportRows(name,data,cols=Object.keys(data[0]||{})){
-      return button(name+' CSV',()=>download(name+'.csv',csv(data,cols)),'mint')
+      const item=button(name+' CSV',()=>download(name+'.csv',csv(data,cols)),'mint')
+      item.disabled=!data.length
+      return item
     }
     out.replaceChildren(title(list.length+' exhibits · '+people.length+' exhibitors · $'+people.reduce((n,p)=>n+p.potentialUSD,0)+' estimated'),
       button('Print book',()=>print()),exportRows('Awards',rows,[...fields.filter(k=>!['fullname','address'].includes(k)),'award','status','station','result','potentialUSD']),
       exportRows('Classes',classes),exportRows('Exhibitors',people),
       ...classes.map(c=>box(title([c.division,c.group,c.section].join(' · ')),
-        el('p',[c.entries+' entries',c.unjudged+' unjudged',c.top+' first / blue',c.middle+' second / red',c.third+' third / white',c.noAward+' no award'].join(' · ')))),
+        el('p',[c.entries+' entries',c.unjudged+' unjudged',c.missing+' missing',c.withdrawn+' withdrawn',c.top+' first / blue',c.middle+' second / red',c.third+' third / white',c.noAward+' no award'].join(' · ')))),
       ...rows.map(r=>box(title(r.tag+' · '+r.result),el('p',[r.person,r.fullname,r.entry,r.section,r.lot,r.station,r.status].join(' · ')))))
   }
   filters.oninput=render

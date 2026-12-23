@@ -23,6 +23,15 @@ export function fairNow(s){
   return new Date().toLocaleString('sv-SE',{timeZone:zone(s),hour12:false}).slice(0,16).replace(' ','T')
 }
 export const matches=(r,t)=>scope(r)===scope(t) && r.station===t.station
+// Keep the original read-back intact when a submitted decision is returned
+// after a handoff. Only the current occupant of its seat can redraft it.
+// Older backups did not store a seat on decisions. A single seat is unambiguous.
+function ownsDraft(s,d,p){
+  const seats=s.seats.filter(a=>a.session===d.session)
+  const seat=d.seat?find(seats,d.seat):seats.find(a=>a.staff===d.recorder) ||
+    (seats.length===1?seats[0]:null)
+  return !!seat?.accepted && seat.staff===p.id && (d.recorder===p.id || d.state==='Returned')
+}
 export function visible(s,actor){
   const p=member(s,actor),role=actor.role
   if(role==='admin') return {...s,role}
@@ -34,13 +43,17 @@ export function visible(s,actor){
   const offers=s.seats.filter(a=>a.next===p.id).map(({id,session})=>({id,session}))
   const sessions=s.sessions.filter(t=>t.published || offers.some(a=>a.session===t.id) || seats.some(a=>a.session===t.id)).map(t=>({
     ...t,judgeName:find(s.judges,t.judge).name,filled:s.seats.filter(a=>a.session===t.id).length}))
-  const assigned=sessions.filter(t=>!t.cancelled && seats.some(a=>a.session===t.id && a.accepted))
+  const assigned=sessions.filter(t=>!t.cancelled && t.response==='Confirmed' && seats.some(a=>a.session===t.id && a.accepted))
   const rows=s.rows.filter(r=>assigned.some(t=>matches(r,t))).map(({id,tag,division,group,section,lot,station,status})=>
     ({id,tag,division,group,section,lot,station,status}))
+  const current=new Map(s.decisions.map(d=>[d.exhibit,d]))
   const decisions=rows.flatMap(r=>{
-    const d=latest(s,r.id)
-    return d?[{exhibit:r.id,state:d.state,version:d.version,choice:d.choice,session:d.session,
-      reason:d.state==='Returned'?d.reason:''}]:[]
+    const d=current.get(r.id)
+    if(!d)return []
+    const own=assigned.some(t=>t.id===d.session) && ownsDraft(s,d,p)
+    return [{exhibit:r.id,state:d.state,version:d.version,session:d.session,
+      editable:own,choice:own||d.state==='Released'?d.choice:undefined,
+      reason:own && d.state==='Returned'?d.reason:''}]
   })
   return {...common,rows,decisions,seats,sessions,offers}
 }
@@ -140,8 +153,9 @@ export function transition(state,actor,op){
         published:op.published===true,claimable:op.claimable===true,cancelled:op.cancelled===true,arrived:op.arrived===true}
       if(old)check(old.station===station && scope(old)===scope(t) && old.judge===judge,'Use station moves or a new session.')
       schedule(s,t)
-      for(const a of s.seats.filter(a=>a.session===id && !t.cancelled)){
+      for(const a of s.seats.filter(a=>a.session===id)){
         check(a.number<=t.capacity,'Seat already reserved.')
+        if(t.cancelled)continue
         eligible(s,t,find(s.staff,a.staff),false,true)
         if(old.start!==start || old.end!==end || old.cancelled)a.accepted=false
       }
@@ -209,7 +223,7 @@ export function transition(state,actor,op){
       check(r && r.status==='Present','Exhibit unavailable.')
       check((d?.version||0)===op.version,'Decision changed. Read back again.')
       if(action==='reopen'){
-        check(r.award && op.confirm===true,'Confirm reopening.')
+        check((r.award || d?.state==='Reviewed') && op.confirm===true,'Confirm reopening.')
         invalidate(s,r,actor.id,reason())
         break
       }
@@ -223,9 +237,10 @@ export function transition(state,actor,op){
         version:(prev?.version||0)+1,time:now,actor:actor.id,...changes})
       if(action==='draft'){
         check(!d || ['Draft','Returned','Reopened'].includes(d.state),'Decision already submitted.')
-        permit(!d || d.state==='Reopened' || d.session===t.id && d.recorder===p.id)
+        permit(!d || d.state==='Reopened' || d.session===t.id && ownsDraft(s,d,p))
         check(choices(r.division).includes(op.choice),'Invalid decision.')
-        record(r,null,{version:(d?.version||0)+1,state:'Draft',choice:op.choice,recorder:p.id,readBack:false})
+        record(r,null,{version:(d?.version||0)+1,state:'Draft',choice:op.choice,recorder:p.id,
+          seat:s.seats.find(a=>a.session===t.id && a.staff===p.id).id,readBack:false})
       }else if(action==='submit'){
         permit(d?.state==='Draft' && d.session===t.id && d.recorder===p.id)
         check(op.tag===r.tag && op.choice===d.choice && op.readBack===true,'Read back this tag and choice.')
@@ -277,6 +292,8 @@ export function transition(state,actor,op){
       check(['Held','Assigned','Available'].includes(state),'Invalid reservation.')
       check(state!=='Assigned' || v.response==='Confirmed','Confirm the vendor first.')
       check(!s.reservations.some(x=>x.booth===booth && x.vendor!==vendor),'Booth already reserved.')
+      if(state==='Available')check(s.reservations.some(x=>x.vendor===vendor && x.booth===booth),
+        'Select the current booth to release this reservation.')
       s.reservations=s.reservations.filter(x=>x.vendor!==vendor)
       affected={vendor,booth,state}
       if(state!=='Available')s.reservations.push({id:uid(),vendor,booth,state})
@@ -361,19 +378,32 @@ export function recover(archive){
       (!l.parent || (l.kind!=='Building' && (l.kind==='Zone'?['Building']:['Building','Zone']).includes(find(s.locations,l.parent)?.kind))),'Invalid location.')
   }
   for(const p of [...s.staff,...s.judges]){named(p.name);times(p)}
-  for(const p of s.staff){p.account='';p.active=false}
-  for(const t of s.sessions)schedule(s,t)
+  for(const p of s.staff){
+    check(typeof p.trained==='boolean','Invalid staff training status.')
+    p.account=''
+    p.active=false
+  }
+  for(const v of s.vendors){
+    named(v.name)
+    check(['Invited','Confirmed','Cancelled'].includes(v.response) && typeof v.arrived==='boolean','Invalid vendor status.')
+  }
+  for(const t of s.sessions){
+    check(['published','claimable','arrived','cancelled'].every(k=>typeof t[k]==='boolean'),'Invalid session flags.')
+    schedule(s,t)
+  }
   unique(s.seats.map(a=>a.session+':'+a.staff))
   unique(s.seats.map(a=>a.session+':'+a.number))
   for(const a of s.seats){
     const t=find(s.sessions,a.session)
-    check(t && find(s.staff,a.staff) && (!a.next || find(s.staff,a.next)) && Number.isInteger(a.number) && a.number>0 && a.number<=t.capacity,'Invalid seat.')
+    check(t && typeof a.accepted==='boolean' && find(s.staff,a.staff) && (!a.next || find(s.staff,a.next)) && Number.isInteger(a.number) && a.number>0 && a.number<=t.capacity,'Invalid seat.')
   }
   const previous=new Map()
   for(const d of s.decisions){
     const r=find(s.rows,d.exhibit),t=find(s.sessions,d.session),prev=previous.get(d.exhibit)
     check(r && t && find(s.staff,d.recorder) && choices(t.division).includes(d.choice) &&
       d.version===(prev?.version||0)+1,'Invalid decision reference.')
+    if(d.seat!==undefined)check(find(s.seats,d.seat)?.session===t.id,'Invalid decision seat.')
+    if(['Draft','Reopened'].includes(d.state))check(d.readBack===false,'Invalid draft confirmation.')
     const from={Draft:['Draft','Returned','Reopened',undefined],Submitted:['Draft'],Returned:['Submitted'],Reviewed:['Submitted'],Released:['Reviewed']}
     check(d.state==='Reopened' || from[d.state]?.includes(prev?.state),'Invalid decision sequence.')
     if(!['Draft','Reopened'].includes(d.state))check(d.readBack===true && d.choice===prev.choice && d.tag===prev.tag &&
@@ -382,7 +412,10 @@ export function recover(archive){
   }
   for(const r of s.rows){
     const d=previous.get(r.id)
-    check(['Present','Withdrawn','Missing'].includes(r.status) && (!r.station || find(s.locations,r.station)?.kind==='Table'),'Invalid exhibit.')
+    check(['Present','Withdrawn','Missing'].includes(r.status) &&
+      (r.station===null || find(s.locations,r.station)?.kind==='Table') &&
+      typeof r.reason==='string' && r.reason.length<=240 && (r.status==='Present' || r.reason.trim()) &&
+      (r.award || r.origin===''),'Invalid exhibit.')
     if(d && d.state!=='Reopened')check(d.tag===r.tag && matches(r,find(s.sessions,d.session)),'Incorrect decision link.')
     check(r.award?r.status==='Present' && (r.origin==='Legacy' && !d || r.origin==='Released' && d?.state==='Released' && d.choice===r.award):
       d?.state!=='Released','Inconsistent official award.')

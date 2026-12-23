@@ -40,7 +40,7 @@ export function people(s,staff){
 export function schedule(s,mine=false){
   const admin=s.role==='admin'
   const items=[title('Fair time · '+zone(s))]
-  const sessions=s.sessions.filter(t=>!mine || !t.cancelled && s.seats.some(a=>a.session===t.id && a.accepted))
+  const sessions=s.sessions.filter(t=>!mine || !t.cancelled && t.response==='Confirmed' && s.seats.some(a=>a.session===t.id && a.accepted))
   const list=el('div','',{className:'agenda'})
   items.push(button('Timetable / list',()=>{
     list.classList.toggle('timetable')

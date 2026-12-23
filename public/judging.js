@@ -1,43 +1,63 @@
 import {button,box,title,el,save} from './workspace.js'
-import {choices,scope} from './rules.js'
-import {matches,latest} from './fair.js'
+import {choices,scope,label} from './rules.js'
+import {matches} from './fair.js'
 import {searchable,station} from './records.js'
 import {scanner} from './camera.js'
 
 export function decisions(s){
   const office=s.role==='admin'
+  // Index once per render. A class can have hundreds of tags and several
+  // decision versions per tag. Do not scan the whole log inside every card.
+  const historyById=new Map(),groups=new Map()
+  for(const d of s.decisions){
+    if(!historyById.has(d.exhibit))historyById.set(d.exhibit,[])
+    historyById.get(d.exhibit).push(d)
+  }
+  if(office)for(const r of s.rows){
+    const key=scope(r)
+    if(!groups.has(key))groups.set(key,{rows:[],reviewed:0,released:0,exceptions:0})
+    const group=groups.get(key)
+    group.rows.push(r)
+    if(historyById.get(r.id)?.at(-1).state==='Reviewed')group.reviewed++
+    if(r.award)group.released++
+    if(r.status!=='Present')group.exceptions++
+  }
+  function releaseLine(row){
+    const decision=historyById.get(row.id)?.at(-1)
+    const result=decision?.state==='Reviewed'?decision.choice:label(row)
+    return row.tag+' · '+result
+  }
   const items=s.rows.map(r=>{
-    const d=latest(s,r.id),version=d?.version||0
-    const card=box(title(r.tag+' · '+(r.award||d?.state||r.status)),
+    const log=historyById.get(r.id)||[],d=log.at(-1),version=d?.version||0
+    const card=box(title(r.tag+' · '+(r.status==='Present'?r.award||d?.state||r.status:r.status)),
       el('p',[r.division,r.group,r.section,r.lot,station(s,r.station)].join(' · ')))
     const act=(action,data={})=>save({action,id:r.id,version,...data})
     card.dataset.action='release'
     card.dataset.target=r.id
     if(r.status!=='Present')return card
-    if(d && d.state!=='Reopened')card.append(el('p',d.choice+' · v'+version+' '+(d.reason||'')))
+    if(d?.choice && d.state!=='Reopened')card.append(el('p',d.choice+' · v'+version+' '+(d.reason||'')))
     if(office){
-      const group=s.rows.filter(x=>scope(x)===scope(r))
-      const totals=group.length+' tags · '+group.filter(x=>latest(s,x.id)?.state==='Reviewed').length+' reviewed · '+
-        group.filter(x=>x.award).length+' released · '+group.filter(x=>x.status!=='Present').length+' exceptions'
+      const {rows:group,reviewed,released,exceptions}=groups.get(scope(r))
+      const totals=group.length+' tags · '+reviewed+' reviewed · '+released+' released · '+exceptions+' exceptions'
       card.append(el('p',totals))
-      if(r.award)card.append(button('Reopen',()=>{
+      if(r.award || d?.state==='Reviewed')card.append(button('Reopen',()=>{
         const reason=prompt('Reason to withdraw '+r.tag+'?')
-        if(reason && confirm('Remove the published result?'))act('reopen',{reason,confirm:true})
+        if(reason && confirm(r.award?'Remove the published result?':'Send the reviewed decision back for a new read-back?'))act('reopen',{reason,confirm:true})
       },'gold'))
-      else if(d?.state==='Submitted')card.append(button('Return',()=>{
+      if(d?.state==='Submitted')card.append(button('Return',()=>{
         const reason=prompt('Reason for correction')
         if(reason)act('return',{reason})
       },'gold'),button('Mark reviewed',()=>act('review')))
       else if(d?.state==='Reviewed')card.append(button('Release class',()=>{
-        if(confirm(totals+'\n'+group.map(x=>x.tag+' · '+(x.award||latest(s,x.id)?.choice||x.status)).join('\n')+
+        if(confirm(totals+'\n'+group.map(releaseLine).join('\n')+
           '\nConfirm class totals and release all reviewed results?'))act('release',{confirm:true})
       }))
       const history=el('details')
       history.append(el('summary','Decision history'))
-      for(const h of s.decisions.filter(x=>x.exhibit===r.id))
+      for(const h of log)
         history.append(el('p',[h.time,h.tag,h.state,h.choice,h.reason].join(' · ')))
       card.append(history)
-    }else if(!r.award && (!d || ['Draft','Returned','Reopened'].includes(d.state))){
+    }else if(!r.award && (!d || d.state==='Reopened' || d.editable && ['Draft','Returned'].includes(d.state))){
       for(const t of s.sessions.filter(t=>matches(r,t) && t.response==='Confirmed' && !t.cancelled &&
         s.seats.some(a=>a.session===t.id && a.accepted) && (!d || d.state==='Reopened' || d.session===t.id))){
         card.append(el('p',t.judgeName+' · '+t.start))

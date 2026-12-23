@@ -11,12 +11,12 @@ async function remote(op,lookup=false){
   let response,result
   try{
     response=await fetch(lookup?'/api/receipt':'/api/desk',{
-      cache:'no-store',signal:AbortSignal.timeout(lookup?4000:20000),
+      cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(lookup?4000:20000),
       ...(op?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(op)}:{})
     })
     if(response.status===403 || response.status===401)
       throw Object.assign(Error('Access denied. Sign in again.'),{status:403})
-    if(response.redirected)throw Object.assign(Error('Sign in again.'),{status:403})
+    if(response.type==='opaqueredirect' || response.redirected || response.status>=300 && response.status<400)throw Object.assign(Error('Sign in again.'),{status:403})
     if(response.status>=500)throw Error()
     result=await response.json()
   }catch(e){
@@ -95,6 +95,8 @@ export function createStore(shared,actor){
     throw issue('No confirmation yet. '+instructions,paper)
   }
   async function refresh(){
+    // No retry may rely on a lookup from before a failed refresh.
+    canRetry=false
     state=await remote()
     uncertain=notice=null
     try{
@@ -136,6 +138,10 @@ export function createStore(shared,actor){
     try{
       accept(await remote(request),ref)
     }catch(e){
+      if(!durable && !e.status){
+        blocked=true
+        throw issue('Outcome unknown. This action has no receipt. '+instructions,paper)
+      }
       if(durable){
         if(e.status && ref!==uncertain && e.status!==403)forget(ref)
         else{
@@ -151,7 +157,7 @@ export function createStore(shared,actor){
   }
   async function run(op){
     if(busy)throw Error('Wait for the pending request.')
-    if(op && blocked)throw Error('Refresh and review saved records first.')
+    if(op && (blocked || !state))throw Error('Refresh and review saved records first.')
     busy=true
     ack=null
     try{
@@ -161,7 +167,7 @@ export function createStore(shared,actor){
       blocked=false
       return state
     }catch(e){
-      if(e.status===409 || e.status===403 || e.stage==='Checking save' || /another tab/.test(e.message))blocked=true
+      if(!op || e.status===409 || e.status===403 || e.stage==='Checking save' || /another tab/.test(e.message))blocked=true
       if(e.status===403)state=uncertain=notice=null
       throw e
     }finally{busy=false}

@@ -52,7 +52,7 @@ export function vendors(s){
       g.dataset.action='reserve'
       g.dataset.target=v.id
       field(g,'booth','Booth',options(s.locations.filter(x=>x.kind==='Booth')),b?.booth)
-      field(g,'state','Reservation',['Held','Assigned','Available'],b?.state)
+      field(g,'state','Reservation',b?['Held','Assigned','Available']:['Held','Assigned'],b?.state)
       c.append(el('p',[v.response,v.arrived?'Arrived':'',b?station(s,b.booth)+' · '+b.state:'Unplaced',v.space,v.power,v.setup].filter(Boolean).join(' · ')),g)
     }
     return c
