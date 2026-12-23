@@ -111,6 +111,10 @@ export default {
       return view(await sharedDesk(env.DB,actor,url.origin,op,lookup))
     } catch(e) {
       if(e instanceof Denied) return send({error:e.message},403)
+      if(checkRevision){
+        if(e instanceof Invalid) return send({error:e.message},422)
+        return send({error:'Revision unavailable. Try again.'},503)
+      }
       if(e instanceof Conflict) return send({error:e.message},409)
       if(e instanceof Invalid) return send({error:e.message},422)
       if(e instanceof SyntaxError) return send({error:'Invalid input.'},400)
