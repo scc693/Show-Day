@@ -131,6 +131,7 @@ Keep the five digits level and centered inside the box.
 <button>Update linked tags</button> <button type="button" id="dismiss">Cancel</button>
 </form></dialog></main>
 <script type="module">
+import {buildLabel} from './build.js'
 const params = new URLSearchParams(location.search)
 if (params.has('shared') || params.has('desk')) {
   if (!params.has('shared')) {
@@ -149,5 +150,10 @@ if (params.has('shared') || params.has('desk')) {
   css.href = './practice.css'
   document.head.append(css)
   await import('./practice.js')
+}
+if(buildLabel!=='local build'){
+  const version=document.createElement('small')
+  version.textContent='Show Day · '+buildLabel
+  document.body.append(version)
 }
 </script></html>
