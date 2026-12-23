@@ -1,5 +1,5 @@
 import {digest,fingerprint,protectedActions} from '../public/operations.js'
-import {tables,transition,visible,Denied,rights,zone,find} from '../public/fair.js'
+import {tables,transition,visible,eligibleMember,Denied,rights,zone,find} from '../public/fair.js'
 export {visible}
 export class Conflict extends Error {}
 export class Invalid extends Error {}
@@ -45,9 +45,41 @@ function authorizeReceipt(state,actor,receipt,scope,action,hash){
   return acknowledgment(receipt)
 }
 
+const actorScope=(origin,actor)=>digest(['benewah-2026',origin,actor.id,actor.role])
+
+// Every assignment mutation commits an event. A recorder can also recheck
+// one session at the same snapshot without enumerating seats or offers.
+export async function revision(db,actor,origin,session=null){
+  if(session!==null && (actor.role!=='judge' || !/^[\w-]{1,80}$/.test(session)))
+    throw new Invalid('Invalid session check.')
+  const assignment=session===null?'':`,
+    json_type(a.data,'$.accepted') AS accepted, t.data->>'$.response' AS response,
+    t.data->>'$.cancelled' AS cancelled`
+  const joins=session===null?'':`
+    LEFT JOIN seats a ON a.session=? AND a.staff=p.id
+    LEFT JOIN sessions t ON t.id=a.session`
+  // Match linked_account's partial predicate and the desk's first settings row.
+  const sql=`SELECT g.generation, (SELECT coalesce(max(revision),0) FROM events) AS revision,
+    p.id, json_type(p.data,'$.active') AS active, json_type(p.data,'$.trained') AS training,
+    p.data->>'$.expiry' AS expiry, z.data->>'$.zone' AS zone ${assignment}
+    FROM fair_generation g
+    LEFT JOIN staff p ON json_extract(p.data,'$.account')<>'' AND json_extract(p.data,'$.account')=?
+    LEFT JOIN settings z ON z.rowid=(SELECT min(rowid) FROM settings)
+    ${joins}
+    WHERE g.singleton=1`
+  const args=session===null?[actor.id]:[actor.id,session]
+  const [{results:[head]}]=await db.batch([db.prepare(sql).bind(...args)])
+  if(!head || !/^[a-f0-9]{32}$/.test(head.generation))throw Error('Missing fair generation')
+  const {generation,revision,active,expiry,training,zone}=head
+  eligibleMember({settings:[{zone}]},head.id===null?null:{active:active==='true',expiry,trained:training==='true'},actor)
+  const result={generation,revision,role:actor.role,scope:await actorScope(origin,actor)}
+  if(session!==null)result.assigned=head.accepted==='true' && head.response==='Confirmed' && !head.cancelled
+  return result
+}
+
 // HTTP entry point. A new database must never accept an old unresolved intent.
 export async function sharedDesk(db,actor,origin,op,lookup=false){
-  const scope=await digest(['benewah-2026',origin,actor.id,actor.role])
+  const scope=await actorScope(origin,actor)
   if(op){
     if(!rights[actor.role].includes(op.action) || ['actor','actorId','role'].some(k=>k in op))
       throw new Denied('Not authorized.')

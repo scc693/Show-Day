@@ -1,3 +1,4 @@
+import {access} from './access.js'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {catalog} from '../public/catalog.js'
@@ -102,21 +103,7 @@ test('shared API fails closed and accepts signed Access roles only',async t=>{
   assert.equal((await worker.fetch(new Request(url),{})).status,503)
   const env={DB:database(),ACCESS_AUD:'demo',ACCESS_ISSUER:'https://test.cloudflareaccess.com',ROLES_JSON:'{"judge@example.org":"judge"}'}
   assert.equal((await worker.fetch(new Request(url),env)).status,403)
-  const key=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify'])
-  const pub=await crypto.subtle.exportKey('jwk',key.publicKey)
-  let redirect=false
-  t.mock.method(globalThis,'fetch',async(url,options)=>{
-    assert.equal(url,env.ACCESS_ISSUER+'/cdn-cgi/access/certs')
-    assert.equal(options.redirect,'manual')
-    if(redirect)return Response.redirect('https://other.example.org/',302)
-    return Response.json({keys:[{...pub,kid:'test'}]})
-  })
-  const encode=x=>Buffer.from(JSON.stringify(x)).toString('base64url')
-  const request=async(overrides={},op=null)=>{
-    const msg=encode({alg:'RS256',kid:'test'})+'.'+encode({type:'app',aud:['demo'],iss:env.ACCESS_ISSUER,sub:'2',email:'judge@example.org',exp:Date.now()/1000+60,...overrides})
-    const sig=await crypto.subtle.sign('RSASSA-PKCS1-v1_5',key.privateKey,asBytes(msg))
-    return new Request(url,{method:op?'POST':'GET',headers:{Origin:new URL(url).origin,'Content-Type':'application/json','Cf-Access-Jwt-Assertion':msg+'.'+Buffer.from(sig).toString('base64url')},body:op?JSON.stringify(op):undefined})
-  }
+  const {request,setRedirect}=await access(t,env,url)
   await change(env.DB,desk,{...save(base),revision:0})
   env.ROLES_JSON='{"judge@example.org":"desk"}'
   for(const [extra,status] of [[{},409],[{protocol:4,actor:'office'},403],[{protocol:4,revision:0},409]]){
@@ -125,9 +112,9 @@ test('shared API fails closed and accepts signed Access roles only',async t=>{
   }
   assert.equal((await snapshot(env.DB)).revision,1)
   env.ROLES_JSON='{"judge@example.org":"judge"}'
-  redirect=true
+  setRedirect(true)
   assert.equal(await authenticate(await request(),env),null)
-  redirect=false
+  setRedirect(false)
   const signed=await request()
   const streamRequest=body=>new Request(url,{method:'POST',headers:signed.headers,body,duplex:'half'})
   let cancelled=false
