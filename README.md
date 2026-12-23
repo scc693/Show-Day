@@ -1,10 +1,10 @@
-# Show Day · Alpha v0.3
+# Show Day · Alpha v0.3.5
 
 Benewah County Fair indoor Open Class practice desk. Use synthetic records only. This baseline brings check-in, exhibitor management, judging, books, CSV reports, manual backups and a role-restricted shared API into one release. Publishing the static folder alone enables local practice only.
 
 ## Run a practice desk
 
-From the repository root, run `python3 -m http.server 8000 --bind 127.0.0.1 --directory public` and open [the local desk](http://127.0.0.1:8000/). Use HTTP on localhost or HTTPS. Opening the HTML file directly will prevent module loading.
+From the repository root, run `python3 -m http.server 8000 --bind 127.0.0.1 --directory public` and open [the local desk](http://127.0.0.1:8000/?desk=1). The [practice hub](http://127.0.0.1:8000/) has its own Q-101 sample and tutorial. Use HTTP on localhost or HTTPS. Opening the HTML file directly will prevent module loading.
 
 1. Use fictional exhibitor 101. Select Adult → Baking → Class 6 - Pies → 1 · Apple. Fill the entry and description with anonymous details, then save tag 07002.
 2. Enter another item under 07003. Use Edit exhibitor to fix the name or address across all linked tags.
@@ -35,10 +35,10 @@ The [linked schedule](https://github.com/BenewahCountyFair/Benewah-County-Fairbo
 
 ## Shared deployment
 
-See [deployment guide](DEPLOYMENT.md). This branch does not deploy automatically. The static desk opens by default. When the Worker and Access policy are configured, open `/?shared=1`. A failed shared request never falls back to local writes.
+See [deployment guide](DEPLOYMENT.md). This branch does not deploy automatically. The walkthrough opens by default. Use `/?desk=1` for the full local desk. When the Worker and Access policy are configured, open `/?shared=1`. A failed shared request never falls back to local writes.
 
 ## Tests
 
 Run `node --test tests/*.test.js` on Node 24. These tests use built-in SQLite, the same migration and SQL as D1, and generated test identities. No account credentials are needed.
 
-With Python 3.12 in a virtual environment, run `python -m pip install -r requirements.txt`, `python -m playwright install chromium` and `python smoke.py`. The script starts a temporary HTTP server and exercises Chromium at 360 and 1280 pixels with simulated camera video. Set CHROMIUM to a browser executable if needed. An optional URL argument selects an isolated practice page on a deployed build. Do not point this test at a shared desk.
+With Python 3.12 in a virtual environment, run `python -m pip install -r requirements.txt`, `python -m playwright install chromium` and `python smoke.py`. The script starts a temporary HTTP server and exercises Chromium at 360 and 1280 pixels with simulated camera video. Set CHROMIUM to a browser executable if needed. The browser suite tests only loopback, including a simulated shared session that loses access.

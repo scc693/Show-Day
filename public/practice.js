@@ -1,9 +1,13 @@
 const key = 'showday.practice.035'
 const seen = key + '.tour'
 const read = () => {
-  const data = JSON.parse(localStorage.getItem(key) || '{}')
+  let data
+  try { data = JSON.parse(localStorage.getItem(key) || '{}') }
+  catch { return {} }
+  if (!data || typeof data!=='object' || Array.isArray(data)) return {}
   if (data.place && !['1st','2nd','3rd','None'].includes(data.place)) return {}
-  if (data.saved && !/^[0-9: APM]+$/.test(data.saved)) return {}
+  if (typeof data.saved==='string') data.saved=data.saved.replace(/[\u00a0\u202f]/g,' ')
+  if (data.saved!=null && (typeof data.saved!=='string' || !/^[0-9: APM]+$/.test(data.saved))) return {}
   return data
 }
 let s = read(), choice = '', step = -1, page = 'Today'

@@ -72,6 +72,8 @@ export function apply(rows,op,role) {
     case 'save': {
       check(!op.original || old,'Original tag missing. Refresh first.')
       const row=pick(op.row)
+      if(old && old.person===row.person)
+        check(old.fullname===row.fullname && old.address===row.address,'Use Edit exhibitor to change contact details.')
       const clear=changesResult(old,row)
       check(!clear || (op.clear===true && role==='admin'),'An administrator must confirm clearing this result.')
       row.award=clear?'':old?.award||''
