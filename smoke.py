@@ -109,6 +109,26 @@ def rehearsal(browser, url):
         click(p,'Review correction')
         expect(p.locator('main')).to_contain_text('Saved 07002')
         expect(p.locator('main')).to_contain_text('Corrected quilt')
+        # Exceptions must not be reported as outstanding judging work.
+        for state in ('Missing','Withdrawn'):
+            fill(p,status=state,reason='Office drill')
+            click(p,'Change status')
+            expect(p.locator('[role=status]')).to_contain_text('Saved')
+            click(p,'Books')
+            expect(p.locator('main')).to_contain_text('07002 · '+state)
+            expect(p.locator('main')).to_contain_text('0 unjudged')
+            fill(p,result='Unjudged')
+            expect(p.locator('main')).to_contain_text('0 exhibits')
+            expect(p.get_by_text('Classes CSV',exact=True)).to_be_disabled()
+            fill(p,result=state)
+            for report in ('Classes CSV','Exhibitors CSV'):
+                with p.expect_download() as download:
+                    click(p,report)
+                with download.value.path().open(encoding='utf-8-sig') as data:
+                    totals=list(csv.DictReader(data))
+                    assert len(totals)==1 and totals[0][state.lower()]=='1'
+                    assert totals[0]['unjudged']=='0' and totals[0]['potentialUSD']=='0'
+            click(p,'Exhibits')
         click(p,'Backups')
         with p.expect_download() as z:
             click(p,'Legacy ZIP')
@@ -124,6 +144,35 @@ def rehearsal(browser, url):
         p.context.close()
         q.context.close()
         print('Unified local UI',width,'passed',flush=True)
+
+    # At the entry cap, normal history can exceed the shared restore limit.
+    fixture=subprocess.check_output(['node','tools/rehearsal.js','--browser-fixture'])
+    assert 6*1024**2 < len(fixture) < 12*1024**2
+    large=profile('office',1280,'/')
+    large.set_default_timeout(25000)
+    click(large,'Backups')
+    large.set_input_files('input[type=file]',{'name':'capacity.json','mimeType':'application/json','buffer':fixture})
+    click(large,'Restore backup')
+    expect(large.locator('[role=status]')).to_contain_text('Restored',timeout=25000)
+    expect(large.locator('main')).to_contain_text('Local recovery only')
+    with large.expect_download() as download:
+        click(large,'Full backup')
+    restored=json.loads(download.value.path().read_bytes())['data']
+    assert restored['history'].pop()['action']=='recover'
+    assert restored==json.loads(fixture)['data']
+    large.reload()
+    click(large,'Books')
+    expect(large.locator('main')).to_contain_text('2500 exhibits · 150 exhibitors · $36 estimated',timeout=25000)
+    with large.expect_download() as totals:
+        click(large,'Classes CSV')
+    with totals.value.path().open(encoding='utf-8-sig') as stream:
+        classes=list(csv.DictReader(stream))
+        assert len(classes)==6
+        assert sum(int(c['entries']) for c in classes)==2500
+        assert sum(int(c['noAward']) for c in classes)==2482
+        assert sum(int(c['potentialUSD']) for c in classes)==36
+    large.context.close()
+    print('2,500 exhibits, complete local JSON recovery, reload and report passed',flush=True)
 
     # Upgrade the real v1 object-store layout in a fresh browser profile.
     old=browser.new_page()
@@ -282,6 +331,8 @@ def rehearsal(browser, url):
         submit_card.click()
         expect(card).to_contain_text(booth+' · '+state)
     click(o,'Backups')
+    expect(o.locator('main')).to_contain_text('Shared restore is disabled here')
+    assert o.locator('input[type=file]').count()==0
     with o.expect_download() as backup:
         click(o,'Full backup')
     data=backup.value.path().read_bytes()
@@ -344,6 +395,14 @@ def rehearsal(browser, url):
     expect(blocked.locator('header')).to_contain_text('Paper log required')
     assert not posts
     print('Blocked send, same-ID retry, protected edit and storage fallback passed',flush=True)
+    # Access can expire with a private view and an edit open.
+    click(editor,'Refresh')
+    expect(editor.locator('main')).to_contain_text('Pat Sample')
+    editor.route('**/api/desk',lambda route:route.fulfill(status=302,headers={'Location':'/api/login'}))
+    click(editor,'Refresh')
+    expect(editor.locator('header')).to_contain_text('Access denied')
+    assert 'Pat Sample' not in editor.content()
+    assert editor.locator('nav button,main form').count()==0
     assert not errors, errors
 
 with subprocess.Popen(['node','tests/loopback.js'],stdout=subprocess.PIPE,text=True) as server:

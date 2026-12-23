@@ -12,7 +12,7 @@ export const catalogFor = d => ['Open','Junior'].includes(d) ? sample : catalog
 export const choices = d => d==='Youth' ? ribbons : [...placements,'No award']
 export const changesResult = (a,b) => !!a?.award && identity.some(k=>a[k]!==b[k])
 export const scope = r => JSON.stringify([r.division,r.group,r.section])
-export const label = r => r.award || 'Unjudged'
+export const label = r => r.status==='Withdrawn' || r.status==='Missing' ? r.status : r.award || 'Unjudged'
 export const value = r => ["Adult","Youth"].includes(r.division) ? ({First:3,Second:2,Third:1,Blue:3,Red:2,White:1}[r.award]||0) : 0
 
 export function check(ok,message) {

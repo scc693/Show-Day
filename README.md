@@ -45,14 +45,14 @@ The static development server has no Access login or shared API. The following r
 2. In Schedule select Adult → Sewing → Class 4 - Quilts, the table and judge. Set one seat and a confirmed judge response. Publish and enable claims or assign a recorder.
 3. In Check-in enter exhibitor 101 and tag 07002. Choose the same class, Section D. Paper Pieced, Lot 2 · Lap and Table 4. Verify the matched identity. Use Exhibitors for person corrections and Exhibits for individual records.
 4. Use the assigned recorder profile, or Role preview locally. Claim the shift if needed. In Judging scan or enter the tag, draft a choice, and read it back before submission. The camera processes digits on the device.
-5. In Review return a mistake with a reason. Have the recorder draft and confirm again. Mark decisions reviewed, verify totals and release the class. Missing entries block release. Withdrawn entries remain listed. Books includes only published or legacy awards in its totals. Clear filters for whole-fair reports.
+5. In Review return a mistake with a reason. Have the recorder draft and confirm again. Mark decisions reviewed, verify totals and release the class. Missing entries block release. Withdrawn entries remain listed. Books counts these separately from present entries awaiting a result. If a reviewed choice is wrong, use Reopen with a reason and repeat the read-back before release. Books includes only published or legacy awards in its totals. Clear filters for whole-fair reports.
 6. Use Maps to preview station moves. Vendors manages booth holds, assignments and arrivals separately. In Backups save a full copy. Verify it in a fresh browser profile.
 
 ## Backups
 
 Keep unencrypted files private. Retain the **full JSON**, including potentially identifying history, for recovery. The v0.4 JSON archive includes the exhibit book, staff, judges, sessions, seats, settings, locations, decision history, vendors, reservations and operation history. Authentication settings, active logins, staff account links, SQL events and operation receipts are excluded. Revalidate identities and reactivate staff after recovery. Legacy CSV and ZIP files with `show-day-v03.csv` carry only the exhibit book and results. Spreadsheet software may strip leading zeros. Keep the original.
 
-Restoration requires an empty target. Shared recovery additionally requires admin access and the isolated restore binding described in [DEPLOYMENT.md](DEPLOYMENT.md). Limits are 2,500 entries and 6 MiB per archive. A local reset clears the entire workspace. There is no automatic backup.
+Restoration requires an empty target. Shared recovery additionally requires admin access and the isolated restore binding described in [DEPLOYMENT.md](DEPLOYMENT.md). The entry limit is 2,500. Shared recovery and legacy files are limited to 6 MiB. Full JSON backups up to 12 MiB can be saved and restored in an empty local browser profile on a trusted device. Keep the original workspace. Older builds cannot restore files over 6 MiB. Backups shows the size and flags local-only recovery. A full book with extensive decision history may reach the byte limit before the entry limit. A local reset clears the entire workspace. There is no automatic backup.
 
 ## Catalog and judging assumptions
 
@@ -64,10 +64,11 @@ The [linked schedule](https://github.com/BenewahCountyFair/Benewah-County-Fairbo
 
 ## Local verification
 
-Run from the repository root with Node 24 and Python 3.12.
+Run from the repository root with Node 24 and Python 3.12. The synthetic sizing drill checks 20, 500 and 2,500 entries, six classes, eight recorders and twelve vendors. It verifies counts and restored records, and rejects entry 2,501. It measures local recovery only. Hosted latency and concurrent devices need separate rehearsals.
 
 ```sh
 node --test tests/*.test.js
+node tools/rehearsal.js
 python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m playwright install chromium

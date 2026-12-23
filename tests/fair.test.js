@@ -290,3 +290,128 @@ test('release retry cannot add decision versions or disclose results after demot
   assert.equal((await snapshot(db)).decisions.length,s.decisions.length+1)
   await assert.rejects(lookup(db,{...admin,role:'desk'},op),Denied)
 })
+
+test('marking a different booth Available cannot remove an existing reservation',async()=>{
+  const f=await hall()
+  await f.run({action:'location',name:'B4',kind:'Booth'})
+  const existing=f.s.reservations[0]
+  const op={action:'reserve',vendor:existing.vendor,state:'Available'}
+  await assert.rejects(f.run({...op,booth:f.s.locations.at(-1).id}),/current booth/)
+  assert.deepEqual(await snapshot(f.db),f.s)
+  await f.run({...op,booth:existing.booth})
+  assert.equal(f.s.reservations.length,1)
+  assert.equal(f.s.reservations[0].state,'Held')
+})
+
+test('a withdrawn judge response removes the recorder queue until reconfirmation',async()=>{
+  const f=await staffed(),t=f.s.sessions[0]
+  await f.run({action:'claim',session:t.id},dana)
+  await f.run({action:'session',...t,response:'Declined'})
+  const v=visible(f.s,dana)
+  assert.equal(v.rows.length,0)
+  assert.equal(v.decisions.length,0)
+  assert.equal(v.sessions[0].response,'Declined')
+  await f.run({action:'session',...t})
+  assert.equal(visible(f.s,dana).rows.length,1)
+})
+
+test('a reviewed decision can be reopened for a new read-back before release',async()=>{
+  const {f,step,session}=await judged(false)
+  const op={reason:'Conflicting placement',confirm:true}
+  await assert.rejects(step('reopen',{...op,confirm:false}))
+  await step('reopen',op)
+  assert.equal(f.s.decisions.at(-1).state,'Reopened')
+  await assert.rejects(step('release',{confirm:true}))
+  await step('draft',{session,choice:'Third'},dana)
+  await step('submit',{session,choice:'Third',tag:quilt.tag,readBack:true},dana)
+  await step('review')
+  await step('release',{confirm:true})
+  assert.equal(f.s.rows[0].award,'Third')
+  const target=fixture()
+  await target.run({action:'recover',archive:full(f.s)})
+  assert.deepEqual(target.s.decisions,f.s.decisions)
+})
+
+test('a return after a handoff goes back to an accepted recorder without changing the submission',async()=>{
+  const f=await staffed(),session=f.s.sessions[0].id,lee={...dana,id:'lee'}
+  await f.run({action:'claim',session},dana)
+  const id=f.s.rows[0].id,choice='First'
+  await f.run({action:'draft',id,session,choice,version:0},dana)
+  await f.run({action:'submit',id,session,choice,tag:quilt.tag,version:1,readBack:true},dana)
+  const seat=f.s.seats[0].id
+  await f.run({action:'handoff',id:seat,staff:f.s.staff[2].id})
+  await f.run({action:'takeover',id:seat},lee)
+  await f.run({action:'return',id,version:2,reason:'Read back again'})
+  const draft={action:'draft',id,session,choice:'Third',version:3}
+  await assert.rejects(f.run(draft,dana))
+  await f.run(draft,lee)
+  assert.equal(f.s.decisions[1].recorder,f.s.staff[0].id)
+  assert.equal(f.s.decisions.at(-1).recorder,f.s.staff[2].id)
+  assert.equal(f.s.decisions.at(-1).readBack,false)
+  const target=fixture()
+  await target.run({action:'recover',archive:full(f.s)})
+  assert.deepEqual(target.s.decisions,f.s.decisions)
+})
+
+test('a cancellation cannot make the saved book impossible to back up',async()=>{
+  const f=await staffed(),t=f.s.sessions[0]
+  await f.run({...t,action:'session',capacity:2})
+  await f.run({action:'claim',session:t.id},dana)
+  await f.run({action:'claim',session:t.id},{...dana,id:'lee'})
+  await assert.rejects(f.run({...t,action:'session',cancelled:true,capacity:1}),/reserved/)
+  await f.run({...t,action:'session',cancelled:true,capacity:2})
+  await fixture().run({action:'recover',archive:full(f.s)})
+})
+
+test('restore rejects broken booth, staff, status and decision metadata before writing',async()=>{
+  const f=await hall(),g=fixture()
+  for(const damage of [
+    x=>x.vendors[0].response='Typo',
+    x=>x.seats[0].accepted='false',
+    x=>x.staff[0].trained='false',
+    x=>x.rows[0].reason=null,
+    x=>x.decisions[0].readBack=true,
+    x=>x.sessions[0].published='false'
+  ]){
+    const archive=structuredClone(full(f.s))
+    damage(archive.data)
+    await assert.rejects(g.run({action:'recover',archive}),Invalid)
+    assert.equal((await snapshot(g.db)).revision,0)
+  }
+})
+
+test('a second recorder cannot read or submit another seat’s draft',async()=>{
+  const f=await staffed(),t=f.s.sessions[0],lee={...dana,id:'lee'}
+  await f.run({...t,action:'session',capacity:2})
+  for(const who of [dana,lee])await f.run({action:'claim',session:t.id},who)
+  const id=f.s.rows[0].id
+  await f.run({action:'draft',session:t.id,id,choice:'First',version:0},dana)
+  assert.equal(visible(f.s,dana).decisions[0].choice,'First')
+  const other=visible(f.s,lee).decisions[0]
+  assert.equal(other.choice,undefined)
+  assert.equal(other.editable,false)
+  await assert.rejects(f.run({action:'draft',session:t.id,id,choice:'Third',version:1},lee))
+  await assert.rejects(f.run({action:'submit',session:t.id,id,choice:'First',readBack:true,tag:quilt.tag,version:1},lee))
+  assert.deepEqual(await snapshot(f.db),f.s)
+})
+
+test('a large archive is local-only even if a shared request asks for a larger limit',async()=>{
+  const {initial,transition,recover,localArchiveLimit}=await import('../public/fair.js')
+  const s=initial()
+  const sample={time:'2026-12-23T10:00:00.000Z',actor:'office',action:'status',affected:'old',reason:'A'.repeat(220)}
+  s.history=Array.from({length:19000},(_,i)=>({...sample,id:'event-'+i}))
+  const archive=full(s)
+  assert.ok(Buffer.byteLength(JSON.stringify(archive))>6*1024*1024)
+  assert.throws(()=>recover(archive),/6 MiB/)
+  const op={action:'recover',archive,local:true}
+  const f=fixture()
+  await assert.rejects(f.run(op),/6 MiB/)
+  assert.equal((await snapshot(f.db)).revision,0)
+  const restored=transition(initial(),admin,op,{local:true})
+  assert.equal(restored.history.length,19001)
+  const remaining=localArchiveLimit-Buffer.byteLength(JSON.stringify(archive))
+  archive.data.history[0].reason+='A'.repeat(remaining)
+  assert.equal(recover(archive,{local:true}).history.length,19000)
+  archive.data.history[0].reason+='B'
+  assert.throws(()=>recover(archive,{local:true}),/12 MiB/)
+})

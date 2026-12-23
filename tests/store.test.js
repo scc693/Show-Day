@@ -18,7 +18,10 @@ function browser(t){
   const server={view,mode:'lost'}
   t.mock.method(globalThis,'fetch',async(path,options)=>{
     calls.push(path)
+    if(server.mode==='redirect')return {type:'opaqueredirect',status:0}
+    if(server.mode==='offline')throw Error('Offline')
     if(!options.body)return Response.json(server.view)
+    if(server.mode==='miss' && path==='/api/receipt')return Response.json({...server.view,ack:null})
     if(server.mode==='denied')return new Response(null,{status:403})
     const op=JSON.parse(options.body)
     if(path==='/api/desk'){
@@ -74,4 +77,42 @@ test('wrong acknowledgment, revoked lookup and recovery generation never confirm
   assert.equal(calls.length,6)
   next.reconcile()
   await assert.rejects(next.submit({action:'save'}),/Refresh/)
+})
+
+test('a manual Access redirect clears the session and prevents further writes',async t=>{
+  const {server,calls}=browser(t)
+  const store=createStore(true)
+  await store.load()
+  server.mode='redirect'
+  await assert.rejects(store.refresh(),{status:403})
+  await assert.rejects(store.submit({action:'location'}),/Refresh/)
+  assert.equal(store.ack,null)
+  assert.equal(calls.length,2)
+})
+
+test('an interrupted write without a receipt requires paper and is never replayed',async t=>{
+  const {server,calls}=browser(t)
+  const store=createStore(true)
+  await store.load()
+  server.mode='offline'
+  await assert.rejects(store.submit({action:'review'}),{stage:'Paper log required'})
+  await assert.rejects(store.submit({action:'review'}),/Refresh/)
+  server.mode='ok'
+  await store.refresh()
+  assert.equal(store.ack,null)
+  assert.deepEqual(calls,['/api/desk','/api/desk','/api/desk'])
+})
+
+test('a failed lookup must never enable a same-ID retry from an older successful refresh',async t=>{
+  const {server,calls}=browser(t)
+  const store=createStore(true),op={action:'save',row:{tag:'07002'}}
+  await store.load()
+  await assert.rejects(store.submit(op),/unknown/)
+  server.mode='miss'
+  await store.refresh()
+  assert.equal(store.notice.stage,'Paper log required')
+  server.mode='offline'
+  await assert.rejects(store.refresh())
+  await assert.rejects(store.submit(op),/Refresh/)
+  assert.deepEqual(calls,['/api/desk','/api/desk','/api/desk','/api/receipt','/api/receipt','/api/receipt','/api/desk'])
 })

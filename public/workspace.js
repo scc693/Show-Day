@@ -212,7 +212,7 @@ function today(s){
     card('Vendors','Confirmed without booth',s.vendors.filter(v=>v.response==='Confirmed' && !s.reservations.some(b=>b.vendor===v.id && b.state==='Assigned')).length,true)
   }
   if(blind)card('Schedule','Open shifts',s.sessions.filter(t=>t.published && t.claimable && !t.cancelled && t.response==='Confirmed' && t.filled<t.capacity).length)
-  if(blind)card('My shifts','Confirmed shifts',s.seats.filter(a=>a.accepted && !find(s.sessions,a.session).cancelled).length)
+  if(blind)card('My shifts','Confirmed shifts',s.seats.filter(a=>a.accepted && s.sessions.some(t=>t.id===a.session && !t.cancelled && t.response==='Confirmed')).length)
   card(blind?'Judging':'Exhibits',blind?'Assigned tags':'Exhibits',s.rows.length)
   if(!blind)card('Exhibits','Missing or unplaced',s.rows.filter(r=>r.status==='Missing'||r.status==='Present' && !r.station).length,true)
   if(admin)card('Review','Awaiting release',s.rows.filter(r=>r.status==='Present' && !r.award).length)

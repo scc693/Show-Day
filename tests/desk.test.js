@@ -128,12 +128,32 @@ test('shared API fails closed and accepts signed Access roles only',async t=>{
   redirect=true
   assert.equal(await authenticate(await request(),env),null)
   redirect=false
+  const signed=await request()
+  const streamRequest=body=>new Request(url,{method:'POST',headers:signed.headers,body,duplex:'half'})
+  let cancelled=false
+  const large=new ReadableStream({
+    pull(controller){controller.enqueue(new Uint8Array(1024*1024))},
+    cancel(){cancelled=true}
+  })
+  assert.equal((await worker.fetch(streamRequest(large),env)).status,413)
+  assert.equal(cancelled,true)
+  assert.equal((await worker.fetch(streamRequest(new Uint8Array([0xff])),env)).status,400)
+  assert.equal((await worker.fetch(streamRequest(null),env)).status,400)
+  assert.equal((await snapshot(env.DB)).revision,1)
   const signIn=await worker.fetch(new Request('https://test.example/api/login',await request()),env)
   assert.equal(signIn.status,303)
   assert.equal(signIn.headers.get('Location'),'/?shared=1')
   const extra={...env,STAGING_ADMIN_EMAIL:'tester@example.org'}
   const stagingRequest=async email=>new Request('https://showday-staging.clearteck.org/api/desk',await request({email}))
-  assert.equal((await (await worker.fetch(await stagingRequest('Tester@example.org'),extra)).json()).role,'admin')
+  const regular=await (await worker.fetch(await stagingRequest('Tester@example.org'),extra)).json()
+  assert.equal(regular.role,'admin')
+  assert.equal(regular.canRestore,false)
+  const isolated=await (await worker.fetch(await stagingRequest('Tester@example.org'),{...extra,ISOLATED_RESTORE:'yes'})).json()
+  assert.equal(isolated.canRestore,true)
+  const unsafe=await request({email:'tester@example.org'},{action:'recover',local:true})
+  const post=new Request('https://showday-staging.clearteck.org/api/desk',unsafe)
+  post.headers.set('Origin',new URL(post.url).origin)
+  assert.equal((await worker.fetch(post,extra)).status,403)
   assert.equal((await worker.fetch(await stagingRequest('other@example.org'),extra)).status,403)
   assert.equal((await worker.fetch(await request({email:'tester@example.org'}),extra)).status,403)
   assert.equal((await worker.fetch(await stagingRequest('tester@example.org'),env)).status,403)
@@ -192,4 +212,20 @@ test('health rejects each partial upgrade and missing integrity objects',async()
   assert.equal((await worker.fetch(new Request('https://test.example/healthz'),{DB:complete})).status,200)
   complete.d.exec('DROP INDEX occupied')
   assert.equal((await worker.fetch(new Request('https://test.example/healthz'),{DB:complete})).status,503)
+})
+
+test('books separate missing, withdrawn, pending, no award and winners by person and class',()=>{
+  const rows=['Present','Present','Present','Missing','Withdrawn'].map((status,i)=>
+    ({...base,tag:String(19200+i),status,award:['First','No award','','',''][i]}))
+  const {classes:[c],people:[p]}=reconcile(rows)
+  for(const totals of [c,p]){
+    assert.equal(totals.entries,5)
+    assert.equal(totals.noAward,1)
+    assert.equal(totals.unjudged,1)
+    assert.equal(totals.withdrawn,1)
+    assert.equal(totals.missing,1)
+    assert.equal(totals.potentialUSD,3)
+  }
+  assert.equal(c.top,1)
+  assert.equal(p.winners,1)
 })

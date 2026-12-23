@@ -31,7 +31,7 @@ export async function local(op,actor={role:'admin',id:'practice'}) {
           let s=q.result
           if(op){
             check(s.revision===op.revision,'Desk changed in another tab. Refresh first.')
-            s=op.action==='reset' && actor.role==='admin'?initial([],s.revision+1):transition(s,actor,op)
+            s=op.action==='reset' && actor.role==='admin'?initial([],s.revision+1):transition(s,actor,op,{local:true})
             store.put(s,'workspace')
           }
           result=visible(s,actor)
