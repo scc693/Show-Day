@@ -50,14 +50,13 @@ const actorScope=(origin,actor)=>digest(['benewah-2026',origin,actor.id,actor.ro
 // Every assignment mutation commits an event. A recorder can also recheck
 // one session at the same snapshot without enumerating seats or offers.
 export async function revision(db,actor,origin,session=null){
-  if(session!==null && (actor.role!=='judge' || !/^[\w-]{1,80}$/.test(session)))
-    throw new Invalid('Invalid session check.')
-  const assignment=session===null?'':`,
+  const checkSession=session!==null && actor.role==='judge' && /^[\w-]{1,80}$/.test(session)
+  const assignment=checkSession?`,
     json_type(a.data,'$.accepted') AS accepted, t.data->>'$.response' AS response,
-    t.data->>'$.cancelled' AS cancelled`
-  const joins=session===null?'':`
+    t.data->>'$.cancelled' AS cancelled`:''
+  const joins=checkSession?`
     LEFT JOIN seats a ON a.session=? AND a.staff=p.id
-    LEFT JOIN sessions t ON t.id=a.session`
+    LEFT JOIN sessions t ON t.id=a.session`:''
   // Match linked_account's partial predicate and the desk's first settings row.
   const sql=`SELECT g.generation, (SELECT coalesce(max(revision),0) FROM events) AS revision,
     p.id, json_type(p.data,'$.active') AS active, json_type(p.data,'$.trained') AS training,
@@ -67,13 +66,14 @@ export async function revision(db,actor,origin,session=null){
     LEFT JOIN settings z ON z.rowid=(SELECT min(rowid) FROM settings)
     ${joins}
     WHERE g.singleton=1`
-  const args=session===null?[actor.id]:[actor.id,session]
+  const args=checkSession?[actor.id,session]:[actor.id]
   const [{results:[head]}]=await db.batch([db.prepare(sql).bind(...args)])
   if(!head || !/^[a-f0-9]{32}$/.test(head.generation))throw Error('Missing fair generation')
   const {generation,revision,active,expiry,training,zone}=head
   eligibleMember({settings:[{zone}]},head.id===null?null:{active:active==='true',expiry,trained:training==='true'},actor)
+  if(session!==null && !checkSession)throw new Invalid('Invalid session check.')
   const result={generation,revision,role:actor.role,scope:await actorScope(origin,actor)}
-  if(session!==null)result.assigned=head.accepted==='true' && head.response==='Confirmed' && !head.cancelled
+  if(checkSession)result.assigned=head.accepted==='true' && head.response==='Confirmed' && !head.cancelled
   return result
 }
 

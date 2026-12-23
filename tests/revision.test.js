@@ -5,6 +5,7 @@ import {database} from './database.js'
 import {sizedDatabase} from './sizing.js'
 import {id} from '../tools/fixture.js'
 import {change} from '../server/db.js'
+import {fingerprint} from '../public/operations.js'
 import worker from '../server/worker.js'
 
 const url='https://test.example/api/revision'
@@ -29,7 +30,10 @@ async function harness(t,DB=database()){
 test('revision is read-only, authenticated and tracks the committed desk head',async t=>{
   const {env,check,request,role}=await harness(t)
   assert.equal((await worker.fetch(new Request(url),env)).status,403)
-  await check(403,'',{exp:1})
+  for(const claims of [{exp:1},{aud:'other'},{email:'unknown@example.org'}]){
+    const rejected=await env.DB.measure(()=>check(403,'',claims))
+    assert.equal(rejected.statements,0)
+  }
   await check(405,'',{},'POST')
   const empty=await check()
   const {scope,generation}=await (await worker.fetch(await request(),env)).json()
@@ -49,21 +53,49 @@ test('revision is read-only, authenticated and tracks the committed desk head',a
 
 test('replacement at equal revision invalidates old protocol 5 saves and receipt lookups',async t=>{
   const {env,check,request}=await harness(t)
-  const {generation,scope,revision}=await check()
+  const empty=await check()
+  const {generation,scope,revision}=empty
+  const row={tag:'07002',person:'001',fullname:'Synthetic Exhibitor',address:'Practice Lane',
+    division:'Adult',group:'Baking',section:'Class 1 - Bread/Yeast',lot:'4 · Rye Bread',
+    entry:'Sample',description:'Fictional exhibit',award:''}
+  const intent={action:'save',protocol:5,scope,generation,revision,operationId:crypto.randomUUID(),row}
+  const receipt={action:'save',protocol:5,scope,generation,operationId:intent.operationId,fingerprint:await fingerprint(intent)}
+  const submit=async(route,body)=>worker.fetch(new Request('https://test.example/api/'+route,await request({},body)),env)
+  const saved=await submit('desk',intent)
+  assert.equal(saved.status,200)
+  const {ack}=await saved.json()
+  const lookup=await submit('receipt',receipt)
+  assert.equal(lookup.status,200)
+  assert.deepEqual((await lookup.json()).ack,ack)
+  const previous=await check()
+  assert.deepEqual(previous,{...empty,revision:1})
   const replacement=database()
   t.after(()=>replacement.d.close())
+  await change(replacement,{id:'1',role:'admin'},{action:'zone',zone:'UTC',revision:0})
   env.DB=replacement
   const current=await check()
   assert.notEqual(current.generation,generation)
-  assert.equal(current.revision,revision)
-  const intent={action:'save',protocol:5,scope,generation,revision,operationId:crypto.randomUUID()}
-  for(const route of ['desk','receipt']){
-    const post=new Request('https://test.example/api/'+route,await request({},intent))
-    assert.equal((await worker.fetch(post,env)).status,409)
+  assert.equal(current.revision,previous.revision)
+  assert.equal(current.scope,scope)
+  for(const [route,body] of [['desk',{...intent,revision:current.revision}],['receipt',receipt]]){
+    const response=await submit(route,body)
+    assert.equal(response.status,409)
+    assert.match((await response.json()).error,/Recovery target changed/)
   }
   assert.deepEqual(await check(),current)
-  replacement.d.exec('DELETE FROM fair_generation')
-  await check(503)
+  assert.equal(replacement.d.prepare('SELECT count(*) AS n FROM entries').get().n,0)
+  assert.equal(replacement.d.prepare('SELECT count(*) AS n FROM receipts').get().n,0)
+})
+
+test('revision storage failures return a generic read error',async t=>{
+  const {env,check}=await harness(t)
+  env.DB.d.exec("UPDATE fair_generation SET generation='missing'")
+  const unavailable={error:'Revision unavailable. Try again.'}
+  assert.deepEqual(await check(503),unavailable)
+  env.DB.d.exec('DELETE FROM fair_generation')
+  assert.deepEqual(await check(503),unavailable)
+  env.DB.batch=async()=>{throw new SyntaxError('Internal storage details')}
+  assert.deepEqual(await check(503),unavailable)
 })
 
 test('suspension, expiry, training and unlinking take effect without an event',async t=>{
@@ -77,6 +109,7 @@ test('suspension, expiry, training and unlinking take effect without an event',a
   for(const name of ['admin','desk','judge']){
     role(name)
     await check(403,'',{sub})
+    await check(403,'?session=!',{sub})
   }
   patch({active:true,expiry:'2001-01-01T00:00'})
   await check(403,'',{sub})
@@ -107,9 +140,14 @@ test('a session check reveals only current accepted membership, including at equ
   await assigned(false)
   seat.run('{"accepted":true}',session.id)
   await assigned(true)
-  await change(db,{id:id(1),role:'admin'},{...session,action:'session',cancelled:true,revision:head.revision})
+  const admin={id:id(1),role:'admin'}
+  await change(db,admin,{...session,action:'session',response:'Declined',revision:head.revision})
   assert.deepEqual(await check(200,query,claims),{...head,revision:head.revision+1,assigned:false})
-  assert.equal((await check(200,'',claims)).revision,head.revision+1)
+  await change(db,admin,{...session,action:'session',revision:head.revision+1})
+  assert.deepEqual(await check(200,query,claims),{...head,revision:head.revision+2,assigned:true})
+  await change(db,admin,{...session,action:'session',cancelled:true,revision:head.revision+2})
+  assert.deepEqual(await check(200,query,claims),{...head,revision:head.revision+3,assigned:false})
+  assert.equal((await check(200,'',claims)).revision,head.revision+3)
 })
 
 test('signed revision responses stay bounded across all storage sizes',async t=>{
