@@ -1,6 +1,6 @@
-# Show Day · Canary · stress testing and fixes instructions
+# Show Day · Feature · end-user development instructions
 
-Accept scoped feature candidates and reproducible defects. Record device, concurrency, latency, failed operations and reconciliation. Bound stress runs and stop on errors or data drift. Never load-test production. Verify signed-in health, role, revision, Help build and the exact successful push. Return fixes to feature. Require separate sign-off before promotion.
+Start from feature and submit scoped work back here. At intake record the affected role, observed difficulty, desired behavior, what is excluded, acceptance examples and who will review. Use local tests. Capture feedback without private details. Promote selected work into a Canary-based topic with a rehearsal and rollback plan. No hosted tests or deployments from feature.
 
 Read [the branch policy](BRANCHES.md) before work. It governs routing and promotion.
 
