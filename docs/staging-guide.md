@@ -9,7 +9,7 @@ If a save is uncertain, [go straight to step 6](#6-if-a-save-is-uncertain).
 ## 1. Sign in on two phones
 
 1. Close older Show Day tabs. On each phone, open [shared staging](https://showday-staging.clearteck.org/api/login). Sign in with your own approved email and follow Cloudflare’s prompts. Never share a login code.
-2. Check the address is `showday-staging.clearteck.org`. Look for **Shared · admin** and a revision such as **r122**. If you see **Local**, reopen the shared link. If access is denied, stop and note the message.
+2. Check the address is `showday-staging.clearteck.org`. Open Help on both phones and compare the staging build ID with the first 12 characters of the [health response](https://showday-staging.clearteck.org/healthz) release. Stop if the IDs differ. Look for **Shared · admin** and a revision such as **r122**. If you see **Local**, reopen the shared link. If access is denied, stop and note the message.
 3. Find **Menu**, **Refresh** and **Help → Walkthrough**. Tap **Refresh** when switching between testers, except during the conflict test in step 4.
 
 **Pass when** both phones show **Shared · admin**. After refreshing, both should show the same revision if no one else is writing.

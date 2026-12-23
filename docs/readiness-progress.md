@@ -66,10 +66,10 @@ Restart confirmation and paper fallback depend on SD8-02 below.
   origin inventory old devices separately before cutover. Office confirmation
   is procedural and does not grant additional server permissions.
 
-## Staging rollout · practice only
+## Historical SD8 staging rollout · practice only
 
-The tested SD8 application tree is live on [shared staging](https://showday-staging.clearteck.org/api/login).
-The Worker release value `662f2a3` identifies the local build. Its files match
+The tested SD8 application tree was deployed to [shared staging](https://showday-staging.clearteck.org/api/login).
+The Worker release value `662f2a3` identifies the local build. The six Worker modules match
 [Canary-Build commit 6766fc1](https://github.com/scc693/Show-Day/commit/6766fc174f1d3027858633bcc9760069079d6d76).
 A staging-only admin setting extends the existing role map. Keep both the
 Access allowlist and Worker roles current. Keep tester addresses out of Git.
