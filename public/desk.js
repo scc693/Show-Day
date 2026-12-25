@@ -1,5 +1,6 @@
+import {environment,key,load,persist} from './persistence.js'
 import icons from './icons.js'
-import {departments,fairs,roles,statuses,seed} from './fixtures.js'
+import {departments,fairs,roles,statuses} from './fixtures.js'
 import {trailMap} from './trails.js'
 
 const $=s=>document.querySelector(s)
@@ -19,9 +20,7 @@ const menu=[
 ]
 const symbols=['award','users','shield-check','store','map','monitor','clipboard-check','store','tent','settings']
 const navIcons=Object.fromEntries([...new Set(menu.flat())].map((k,i)=>[k,symbols[i]]))
-const key=i=>'showday.lab.v1.'+i
-const load=i=>JSON.parse(localStorage.getItem(key(i)))??seed(i)
-const save=()=>localStorage.setItem(key(fair),JSON.stringify(data))
+const save=()=>persist(fair,data)
 const options=(arr,v)=>arr.map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('')
 const action=(id,label,symbol='',cls='')=>`<button type="button" data-do="${id}" class="${cls}">${symbol?icon(symbol):''}${label}</button>`
 const brand=`<strong class="brand">${icon('award',35)}Show Day</strong>`
@@ -45,7 +44,7 @@ function render(message=''){
   document.body.innerHTML=`<aside>${brand}
     ${role===5?'<h3>Platform</h3>':`<label class="fair">${icon('tent',23)}<span>${fairs[fair]}<small>2027 season</small></span>${icon('chevrons-up-down',16)}<select aria-label="Preview fair">${options(fairs,fairs[fair])}</select></label>`}
     <nav>${menu[role].map((p,i)=>(i===0?'<h3>Workspace</h3>':p==='Fair map'?'<h3>Fairgrounds</h3>':'')+(p==='Kiosk mode'?kioskLink():action('nav:'+p,p,navIcons[p],p===page?'active':''))).join('')}</nav>
-    <footer>${icon('flask-conical',17)} Local practice</footer></aside>
+    <footer>${icon('flask-conical',17)} ${environment}</footer></aside>
     <section><header><span class="crumb">${role===5?'Platform':'Workspace'} ${icon('chevron-right',15)} <b>${page}</b></span>
     <label class="role"><small>Preview as</small>${icon('user-round',17)}${roles[role]}${icon('chevron-down',16)}<select aria-label="Preview as">${options(roles,roles[role])}</select></label></header>
     <main><div class="heading"><h1>${page}</h1></div></main></section><dialog aria-labelledby="modalTitle"></dialog>`
@@ -132,16 +131,16 @@ function edit(ids,bulk=false){
   }).join('')
   modal(bulk?'Bulk edit · '+ids.length+' records':(adding?'Add ':'Edit ')+singular(),bulk?
     `<p>${fairs[fair]} · Only matching records are included.</p><div class="sheet"><table><thead><tr><th>ID</th>${fields.map(k=>'<th>'+k+'</th>').join('')}</tr></thead><tbody>${cells}</tbody></table></div>`:cells,
-    bulk?'Save sheet':'Save '+singular(),fd=>{
+    bulk?'Save sheet':'Save '+singular(),async fd=>{
       for(const i of ids){
         const get=k=>fd.get(k+i).trim()
         const record={name:get('name'),...people()?{group:get('group')}:{owner:owners.indexOf(fd.get('owner'+i)),dept:get('dept'),table:get('table'),status:get('status')}}
         if(adding)rows().push(record)
         else rows()[i]=record
       }
-      save()
+      await save()
       if(adding)search=tab=filter=''
-      render('Saved locally')
+      render('Saved')
     },bulk)
 }
 function operations(){
@@ -162,13 +161,13 @@ function operations(){
   }
 }
 function map(selected=selectedStop){
-  trailMap($('main'),data,icon,role===4&&!kiosk,selected,(id)=>{
+  trailMap($('main'),data,icon,role===4&&!kiosk,selected,async (id)=>{
     data.closed=data.closed.includes(id)?data.closed.filter(x=>x!==id):[...data.closed,id]
-    save()
-    render('Map updated locally')
+    await save()
+    render('Map updated')
   },id=>{selectedStop=id})
 }
-document.addEventListener('click',e=>{
+document.addEventListener('click',async e=>{
   const btn=e.target.closest('[data-do]')
   if(!btn||kiosk)return
   const [cmd,arg]=btn.dataset.do.split(':'),i=Number(arg)
@@ -180,33 +179,33 @@ document.addEventListener('click',e=>{
     case 'list':case 'layout-grid':list=cmd==='list';render();break
     case 'open':detail(i);break
     case 'linked':navigate('Exhibits');detail(i);break
-    case 'arrive':data.entries[i].status='Checked in';save();render('Checked in · '+code(i));break
+    case 'arrive':data.entries[i].status='Checked in';await save();render('Checked in · '+code(i));break
     case 'edit':case 'new':if(manager())edit([cmd==="new"?-1:i]);break
     case 'bulk':if(manager())edit(shown,true);break
     case 'locate':selectedStop=i+2;page='Fair map';render();break
     case 'assign':{
       const current=load(i)
-      modal(fairs[i],'<label>Fair manager'+input('manager',current.manager)+'</label>','Assign manager',fd=>{
+      modal(fairs[i],'<label>Fair manager'+input('manager',current.manager)+'</label>','Assign manager',async fd=>{
         current.manager=fd.get('manager').trim()
-        localStorage.setItem(key(i),JSON.stringify(current))
+        await persist(i,current)
         render('Manager assigned')
       })
       break
     }
     case 'access':{
       const member=data.team[i]
-      modal(member.name,'<label>Access at '+fairs[fair]+select('role',['Volunteer','Map editor','No access'],member.role)+'</label>','Save access',fd=>{
+      modal(member.name,'<label>Access at '+fairs[fair]+select('role',['Volunteer','Map editor','No access'],member.role)+'</label>','Save access',async fd=>{
         member.role=fd.get('role')
-        save();render('Access updated')
+        await save();render('Access updated')
       })
       break
     }
     case 'setup':{
       const space=data.spaces[i]
-      modal(space.name,'<label>'+(i?'Booth activity':'Menu')+input('note',space.note)+'</label><label>Setup'+select('ready',['Pending','Ready'],space.ready?'Ready':'Pending')+'</label>','Save details',fd=>{
+      modal(space.name,'<label>'+(i?'Booth activity':'Menu')+input('note',space.note)+'</label><label>Setup'+select('ready',['Pending','Ready'],space.ready?'Ready':'Pending')+'</label>','Save details',async fd=>{
         space.note=fd.get('note').trim()
         space.ready=fd.get('ready')==='Ready'
-        save();render('Details saved')
+        await save();render('Details saved')
       })
     }
   }

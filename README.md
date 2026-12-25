@@ -1,6 +1,10 @@
-# Show Day · Skunkworks
+# Show Day · 2.0-Skunkworks
 
-Explore freely on a local machine. This branch contains a standalone browser prototype. No Worker, CI workflow, deployment manifest or shared backend is included. GitHub stores the source. Run it only on your own loopback server.
+The owner-only test environment is at https://showday-2.clearteck.org. See [private testing](preview/README.md) for isolation, build and verification. Use fictional records only.
+
+## Local practice
+
+Explore freely on a local machine. The public directory contains a standalone browser prototype. Serve this directory only on loopback. It keeps its own browser data and cannot connect to the private test databases.
 
 ```sh
 python3 -m http.server 8173 --bind 127.0.0.1 --directory public
