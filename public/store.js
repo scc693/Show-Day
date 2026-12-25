@@ -7,12 +7,13 @@ const issue=(message,stage)=>Object.assign(Error(message),{stage})
 const unknown=()=>issue('Outcome unknown. Refresh to check the save.','Checking save')
 const retryWindow=24*60*60*1000
 
-async function remote(op,lookup=false){
+async function remote(op,lookup=false,path=null){
   let response,result
   try{
-    response=await fetch(lookup?'/api/receipt':'/api/desk',{
-      cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(lookup?4000:20000),
-      ...(op?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(op)}:{})
+    response=await fetch(path || (lookup?'/api/receipt':'/api/desk'),{
+      cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(lookup || path?4000:20000),
+      headers:{'X-Show-Day-View':'current',...(op?{'Content-Type':'application/json'}:{})},
+      ...(op?{method:'POST',body:JSON.stringify(op)}:{})
     })
     if(response.status===403 || response.status===401)
       throw Object.assign(Error('Access denied. Sign in again.'),{status:403})
@@ -25,7 +26,7 @@ async function remote(op,lookup=false){
   }
   if(!response.ok && ![400,409,413,422].includes(response.status))throw unknown()
   if(!response.ok)throw Object.assign(Error(result.error),{status:response.status})
-  if(!result.scope || !result.generation || !result.role || !Array.isArray(result.rows))throw unknown()
+  if(!result.scope || !result.generation || !result.role || (!path && !op?.decisionOnly && !Array.isArray(result.rows)))throw unknown()
   return result
 }
 
@@ -136,7 +137,14 @@ export function createStore(shared,actor){
     }
     const request={...op,operationId:ref.operationId,protocol:5,revision:ref.revision,scope,generation}
     try{
-      accept(await remote(request),ref)
+      if(state.role==='judge' && ['draft','submit'].includes(op.action))request.decisionOnly=true
+      const result=await remote(request)
+      if(request.decisionOnly && !Array.isArray(result.rows)){
+        if(!matches(result,ref) || result.role!==state.role || result.revision!==revision+1 ||
+          result.decision?.exhibit!==op.id || !state.rows.some(r=>r.id===op.id))throw unknown()
+        accept({...state,revision:result.revision,ack:result.ack,
+          decisions:[...state.decisions.filter(d=>d.exhibit!==op.id),result.decision]},ref)
+      }else accept(result,ref)
     }catch(e){
       if(!durable && !e.status){
         blocked=true
@@ -178,6 +186,53 @@ export function createStore(shared,actor){
     uncertain=notice=null
     blocked=true
   }
-  return {reconcile,load:()=>run(),refresh:()=>run(),submit:run,get ack(){return ack},get notice(){return notice},
+  // Background reads never submit an intent or settle a pending receipt.
+  let reading=false
+  async function read(path){
+    // A stale form blocks writes, but permission checks must continue.
+    const poll=path.split('?')[0]==='/api/revision'
+    if(!shared || !state || busy || reading || uncertain || (blocked && !poll))return
+    const base=state
+    reading=true
+    try{
+      const data=await remote(null,false,path)
+      if(state!==base || busy || uncertain)return
+      if(data.assigned===false || data.scope!==base.scope || data.role!==base.role || data.generation!==base.generation)
+        throw Object.assign(Error('Assignment, sign-in or database changed. Reload and reconcile with the office.'),{status:403})
+      if(blocked)return
+      if(!Number.isSafeInteger(data.revision))throw Error('Invalid revision.')
+      if(data.revision!==base.revision){
+        blocked=true
+        throw Object.assign(Error('Another station saved changes. Refresh before saving.'),{status:409})
+      }
+      return data
+    }catch(e){
+      if(state!==base || busy || uncertain)return
+      if(e.status===403){
+        state=null
+        blocked=true
+      }
+      throw e
+    }finally{reading=false}
+  }
+  async function log(base,table,exhibit){
+    const records=[]
+    const path='/api/log?table='+table+(exhibit?'&exhibit='+encodeURIComponent(exhibit):'')
+    let after=0,total
+    do{
+      if(base!==state)throw Error('Desk changed. Refresh and try again.')
+      const page=await read(path+'&after='+after)
+      if(!page || base!==state)throw Error('Log unavailable. Refresh and try again.')
+      if(!after)total=page.total
+      if(!Array.isArray(page.records) || page.records.length>250 ||
+        (page.next!==null && (!Number.isSafeInteger(page.next) || page.next<=after || page.records.length!==250)))
+        throw Error('Incomplete log.')
+      records.push(...page.records)
+      after=page.next
+    }while(after!==null)
+    if(!exhibit && records.length!==total)throw Error('Incomplete log.')
+    return records
+  }
+  return {read,log,reconcile,load:()=>run(),refresh:()=>run(),submit:run,get ack(){return ack},get notice(){return notice},
     get unresolved(){return !!uncertain},get busy(){return busy}}
 }

@@ -1,4 +1,5 @@
 import {el,button,box,title,save,tell,field} from './workspace.js'
+import {pack,unpack} from './package.js'
 import {archive,csv,restore,maxBytes} from './backup.js'
 import {full,recover,sharedArchiveLimit,localArchiveLimit} from './fair.js'
 import {reconcile} from './reports.js'
@@ -11,7 +12,7 @@ function download(name,content){
   setTimeout(()=>URL.revokeObjectURL(href),10000)
 }
 export function backups(s,shared){
-  const file=el('input','',{type:'file',accept:'.csv,.zip,.json',ariaLabel:'Backup file'})
+  const file=el('input','',{type:'file',accept:'.csv,.zip,.json,.sdz',ariaLabel:'Backup file'})
   const archiveData=full(s)
   const json=JSON.stringify(archiveData)
   const bytes=new TextEncoder().encode(json).length
@@ -20,6 +21,10 @@ export function backups(s,shared){
     ' · Over 12 MiB. Preserve the original workspace and contact the office before continuing.':
     ' · Local recovery only. Use an empty browser profile on a trusted computer. Shared restore is limited to 6 MiB.'))
   const card=box(title('Private backups'),size,el('p','Unencrypted. Store privately. Keep full JSON for records and application history. Receipts and sign-in settings are separate. Restored staff must be linked and activated again.'),
+    button('Compressed backup',async()=>{
+      try{download('show-day-r'+s.revision+'.sdz',await pack(archiveData))}
+      catch(e){tell(e.message)}
+    }),
     button('Full backup',()=>{
       try{
         recover(archiveData,{local:true})
@@ -39,7 +44,8 @@ export function backups(s,shared){
         const isJSON=/\.json$/i.test(f.name)
         const limit=isJSON && !shared?localArchiveLimit:maxBytes
         if(f.size>limit)throw Error('Select a backup up to '+limit/1024/1024+' MiB.')
-        const data=isJSON?{action:'recover',archive:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer()))}:
+        const data=/\.sdz$/i.test(f.name)?{action:'recover',archive:await unpack(new Uint8Array(await f.arrayBuffer()))}:
+          isJSON?{action:'recover',archive:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer()))}:
           {action:'restore',rows:restore(new Uint8Array(await f.arrayBuffer()),/\.zip$/i.test(f.name))}
         const rows=data.rows||recover(data.archive,{local:!shared}).rows
         if(confirm('Restore '+rows.length+' exhibits into this empty workspace?'))save(data,'Restored')

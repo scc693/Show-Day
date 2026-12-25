@@ -1,6 +1,6 @@
 import {buildLabel} from './build.js'
 import {books,backups} from './books.js'
-import {find,latest,fairNow} from './fair.js'
+import {find,fairNow} from './fair.js'
 import {maps,vendors} from './hall.js'
 import {decisions} from './judging.js'
 import {people,schedule} from './schedule.js'
@@ -140,6 +140,13 @@ export async function save(op,message='Saved',after){
   finally {main.inert=false}
 }
 function failure(e){
+  if(e.status===409 && state?.role==='judge'){
+    content.replaceChildren()
+    nav.replaceChildren()
+    menu.replaceChildren()
+    menu.close()
+    state=null
+  }
   if(e.status===403){
     dirty=false
     state=null
@@ -151,10 +158,10 @@ function failure(e){
     mode.textContent='Access denied'
   }
   tell(e.message)
-  if(!state && shared) status.append(el('a','Sign in',{href:'/api/login'}))
+  if(!state && shared && e.status!==409) status.append(el('a','Sign in',{href:'/api/login'}))
 }
 async function load(){
-  const role=state?.role,scope=state?.scope
+  const role=state?.role,scope=state?.scope,generation=state?.generation
   const draft=dirty && page==='Check-in' && role && Object.fromEntries(new FormData(content.querySelector('form')))
   if(store.busy || dirty && !draft && !confirm('Refresh and discard this unsaved form? Cancel to keep editing.'))return
   main.inert=true
@@ -167,7 +174,9 @@ async function load(){
     if(store.ack){
       tell('Saved · '+confirmation(store.ack))
     }
-    if(draft && state.role===role && state.scope===scope && (!store.ack || editedAfterSend)){
+    if(draft && state.generation!==generation){
+      tell('Database replaced. Reconcile the previous draft with the office before re-entering it.')
+    }else if(draft && state.role===role && state.scope===scope && (!store.ack || editedAfterSend)){
       const f=content.querySelector('form')
       for(const k of ['tag','person','fullname','address','division','group','section','sub','lot','entry','description','station','samePerson','sameClass']){
         const input=f.elements.namedItem(k)
@@ -209,7 +218,7 @@ function today(s){
     const work=s.sessions.filter(t=>!t.cancelled)
     card('Schedule','Open seats',work.reduce((n,t)=>n+t.capacity-s.seats.filter(a=>a.session===t.id && a.accepted && find(s.staff,a.staff).active).length,0),true)
     card('Schedule','Judges overdue',work.filter(t=>t.response==='Confirmed' && !t.arrived && t.start<=fairNow(s)).length,true)
-    card('Review','Submitted',s.rows.filter(r=>latest(s,r.id)?.state==='Submitted').length,true)
+    card('Review','Submitted',[...new Map(s.decisions.map(d=>[d.exhibit,d.state])).values()].filter(v=>v==='Submitted').length,true)
     card('Vendors','Confirmed without booth',s.vendors.filter(v=>v.response==='Confirmed' && !s.reservations.some(b=>b.vendor===v.id && b.state==='Assigned')).length,true)
   }
   if(blind)card('Schedule','Open shifts',s.sessions.filter(t=>t.published && t.claimable && !t.cancelled && t.response==='Confirmed' && t.filled<t.capacity).length)
@@ -221,18 +230,77 @@ function today(s){
   return [el('small','BENEWAH COUNTY FAIR · INDOOR OPEN CLASS'),button(blind?'Open judging ›':'Check in an exhibit ›',()=>go(blind?'Judging':'Check-in')),cards,
     ...(admin && !s.locations.length?[box(title('Set up the hall'),el('p','Add a table to connect entries, judging and shifts.'),button('Open maps ›',()=>go('Maps')))]:[])]
 }
+function browse(s,blind){
+  const output=el('div'),controls=box(title(blind?'Assigned session':'Find an exhibit'))
+  async function show(url,base=url){
+    output.replaceChildren(el('p','Loading…'))
+    try{
+      const data=await store.read(url)
+      if(!output.isConnected || state!==s)return
+      if(!data){output.replaceChildren(el('p','Wait for refresh or reconcile the pending save.'));return}
+      const rows='exhibit' in data?[data.exhibit].filter(Boolean):data.rows
+      output.replaceChildren()
+      if(!rows.length)output.append(el('p','No matching exhibits.'))
+      else if(blind)output.append(...decisions({...s,rows,decisions:data.decisions,
+        sessions:s.sessions.filter(t=>t.id===new URL(url,location.origin).searchParams.get('session'))}))
+      else for(const r of rows)output.append(box(title(r.tag+' · '+r.status),
+        el('p',[r.division,r.group,r.section,r.lot,r.entry,r.description,r.award].filter(Boolean).join(' · '))))
+      if(data.next)output.append(button('Next page',()=>show(base+'&after='+data.next,base)))
+    }catch(e){
+      output.replaceChildren()
+      failure(e)
+    }
+  }
+  if(blind){
+    for(const t of s.sessions.filter(t=>!t.cancelled && t.response==='Confirmed' &&
+      s.seats.some(a=>a.session===t.id && a.accepted)))
+      controls.append(button(t.section+' · '+t.start,()=>show('/api/queue?session='+encodeURIComponent(t.id))))
+    if(controls.children.length===1)controls.append(el('p','No confirmed assignments.'))
+  }else{
+    const f=el('form')
+    const tag=field(f,'tag','Five-digit tag','text')
+    Object.assign(tag,{pattern:'[0-9]{5}',inputMode:'numeric'})
+    f.append(el('button','Look up',{type:'submit'}))
+    f.onsubmit=e=>{e.preventDefault();show('/api/exhibit?tag='+encodeURIComponent(tag.value))}
+    controls.append(f,button('Browse by tag',()=>show('/api/entries?')))
+  }
+  return [controls,output]
+}
+function completeBackup(s){
+  if(!s.partial)return backups(s,shared)
+  const panel=el('div','Loading private backup…')
+  async function prepare(){
+    try{
+      const history=await store.log(s,'history')
+      if(!panel.isConnected)return
+      const decisions=await store.log(s,'decisions')
+      if(panel.isConnected && state===s)
+        panel.replaceChildren(...backups({...s,partial:false,history,decisions},shared))
+    }catch(e){
+      panel.replaceChildren()
+      failure(e)
+    }
+  }
+  prepare()
+  return [panel]
+}
+async function loadHistory(s,id){
+  try{return await store.log(s,'decisions',id)}
+  catch(e){failure(e)}
+}
 function render(){
   const s=state,admin=s.role==='admin',blind=s.role==='judge'
   mode.textContent=(shared?'Shared':'Local · this browser')+' · '+(blind?'recorder':s.role)+' · r'+s.revision
   const views={Today:()=>today(s)}
+  if(shared)views[blind?'Session queue':'Tag lookup']=()=>browse(s,blind)
   if(!blind)Object.assign(views,{'Check-in':()=>checkin(s),Exhibitors:()=>records(s,true),Exhibits:()=>records(s)})
   if(admin)Object.assign(views,{Volunteers:()=>people(s,true),Judges:()=>people(s,false)})
   if(admin || blind)views.Schedule=()=>schedule(s)
   views.Maps=()=>maps(s)
   if(!blind)views.Books=()=>books(s)
-  if(admin)views.Backups=()=>backups(s,shared)
+  if(admin)views.Backups=()=>completeBackup(s)
   if(admin)views.Vendors=()=>vendors(s)
-  if(admin || blind)views[admin?'Review':'Judging']=()=>decisions(s)
+  if(admin || blind)views[admin?'Review':'Judging']=()=>decisions(s,loadHistory)
   if(blind)views['My shifts']=()=>schedule(s,true)
   if(!shared && (admin || blind)){
     const switchTo=async next=>{
@@ -263,9 +331,30 @@ function render(){
   if(!shared)menu.append(button('Shared sign-in ↗',signIn))
   content.replaceChildren(el('h1',page),...views[page]())
 }
-if(shared)window.addEventListener('online',()=>{
-  if(store.unresolved && !store.busy)load()
-})
+if(shared){
+  let seatIndex=0
+  async function sync(){
+    if(document.hidden || !state || store.busy || store.unresolved)return
+    const assigned=state.role==='judge'?state.seats.filter(a=>a.accepted &&
+      state.sessions.some(t=>t.id===a.session && t.response==='Confirmed' && !t.cancelled)):[]
+    const seat=assigned.length?assigned[seatIndex++%assigned.length]:null
+    try{await store.read('/api/revision'+(seat?'?session='+encodeURIComponent(seat.session):''))}
+    catch(e){
+      if(e.status===409){
+        if(state.role==='judge'){failure(e);return load()}
+        if(!dirty && page==='Today')return load()
+        tell(e.message+(dirty?' Draft retained.':''))
+      }else if(e.status===403)failure(e)
+      else tell('Connection interrupted. Check the connection before saving.')
+    }
+  }
+  setInterval(sync,30000)
+  document.addEventListener('visibilitychange',sync)
+  window.addEventListener('online',()=>{
+    if(store.unresolved && !store.busy && !dirty)load()
+    else sync()
+  })
+}
 await load()
 
 export function review(action,form){

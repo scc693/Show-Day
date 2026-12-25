@@ -194,6 +194,16 @@ def rehearsal(browser, url):
     expect(old.locator('header')).to_contain_text('r9')
     old.context.close()
 
+    # Same identity and revision, different empty replacement database.
+    switched=profile('pat')
+    click(switched,'Check-in')
+    fill(switched,tag='00075')
+    switched.set_extra_http_headers({'x-profile':'pat','x-isolated':'yes'})
+    click(switched,'Refresh')
+    expect(switched.locator('[role=status]')).to_contain_text('Database replaced')
+    expect(switched.locator('[name=tag]')).to_have_value('')
+    switched.context.close()
+
     o=profile('office')
     click(o,'Maps')
     for kind,name in [('Building','Hall A'),('Table','Table 4'),('Table','Table 5'),('Booth','B2'),('Booth','B3')]:
@@ -301,6 +311,9 @@ def rehearsal(browser, url):
     click(o,'Books')
     assert '07002 · Unjudged' in o.inner_text('main')
     click(o,'Review')
+    click(o,'Decision history')
+    expect(o.locator('main details')).to_contain_text('Draft · First')
+    expect(o.locator('main details')).to_contain_text('Submitted · First')
     submit(o,'Return')
     click(dana,'Refresh')
     submit(dana,'Draft Second')
@@ -336,6 +349,9 @@ def rehearsal(browser, url):
     with o.expect_download() as backup:
         click(o,'Full backup')
     data=backup.value.path().read_bytes()
+    exported=json.loads(data)['data']
+    assert len(exported['decisions'])==7
+    assert exported['history'][-1]['action']=='reserve'
     target=profile('office',isolated=True)
     click(target,'Backups')
     target.set_input_files('input[type=file]',{'name':'test.json','mimeType':'application/json','buffer':data})
