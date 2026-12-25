@@ -13,6 +13,7 @@ for(const size of [20,500,2500,10000]){
       desk:()=>sharedDesk(db,actor,origin),
       revision:()=>revision(db,actor,origin)
     }
+    if(actor.role==='admin')operations.current=()=>sharedDesk(db,actor,origin,null,false,true)
     if(actor.role==='judge')operations.session=()=>revision(db,actor,origin,session)
     for(const [path,operation] of Object.entries(operations)){
       const {queries,...stats}=await db.measure(operation)

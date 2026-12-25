@@ -301,6 +301,9 @@ def rehearsal(browser, url):
     click(o,'Books')
     assert '07002 · Unjudged' in o.inner_text('main')
     click(o,'Review')
+    click(o,'Decision history')
+    expect(o.locator('main details')).to_contain_text('Draft · First')
+    expect(o.locator('main details')).to_contain_text('Submitted · First')
     submit(o,'Return')
     click(dana,'Refresh')
     submit(dana,'Draft Second')
@@ -336,6 +339,9 @@ def rehearsal(browser, url):
     with o.expect_download() as backup:
         click(o,'Full backup')
     data=backup.value.path().read_bytes()
+    exported=json.loads(data)['data']
+    assert len(exported['decisions'])==7
+    assert exported['history'][-1]['action']=='reserve'
     target=profile('office',isolated=True)
     click(target,'Backups')
     target.set_input_files('input[type=file]',{'name':'test.json','mimeType':'application/json','buffer':data})

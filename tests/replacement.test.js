@@ -48,3 +48,15 @@ test('reconciliation refuses changed rows before ready',async t=>{
   assert.equal(db.prepare('SELECT ready FROM recovery_progress').get().ready,0)
   assert.equal(db.prepare('SELECT count(*) n FROM events').get().n,0)
 })
+
+test('a mismatched SQLite key must not pass reconciliation even if the JSON matches',async t=>{
+  const path=target(t),bytes=await pack(full(fixture(20)))
+  await assert.rejects(replaceOffline(bytes,path,{afterBatch:({key})=>{
+    if(key==='decisions')throw Error('pause')
+  }}),/pause/)
+  const db=new DatabaseSync(join(path,'replacement.sqlite'))
+  t.after(()=>db.close())
+  db.exec("UPDATE decisions SET id='changed' WHERE rowid=1")
+  await assert.rejects(replaceOffline(bytes,path,{resume:true}),/Reconciliation/)
+  assert.equal(db.prepare('SELECT ready FROM recovery_progress').get().ready,0)
+})

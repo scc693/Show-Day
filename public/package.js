@@ -30,13 +30,19 @@ export async function pack(archive){
   bytes.set(compressed,header)
   return bytes
 }
-export async function unpack(bytes){
+async function decode(bytes){
   if(!(bytes instanceof Uint8Array) || bytes.length<=header || bytes.length>sharedArchiveLimit ||
     !magic.every((b,i)=>bytes[i]===b))throw Error('Invalid backup package or version.')
   const raw=await transform(bytes.subarray(header),new DecompressionStream('gzip'),localArchiveLimit)
   const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',raw))
   if(!digest.every((b,i)=>bytes[i+4]===b))throw Error('Backup integrity check failed.')
-  const archive=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw))
+  return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw))
+}
+export async function unpackForRecovery(bytes){
+  return recover(await decode(bytes),{local:true})
+}
+export async function unpack(bytes){
+  const archive=await decode(bytes)
   recover(archive,{local:true})
   return archive
 }

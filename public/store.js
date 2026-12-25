@@ -12,7 +12,8 @@ async function remote(op,lookup=false,path=null){
   try{
     response=await fetch(path || (lookup?'/api/receipt':'/api/desk'),{
       cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(lookup || path?4000:20000),
-      ...(op?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(op)}:{})
+      headers:{'X-Show-Day-View':'current',...(op?{'Content-Type':'application/json'}:{})},
+      ...(op?{method:'POST',body:JSON.stringify(op)}:{})
     })
     if(response.status===403 || response.status===401)
       throw Object.assign(Error('Access denied. Sign in again.'),{status:403})
@@ -188,14 +189,17 @@ export function createStore(shared,actor){
   // Background reads never submit an intent or settle a pending receipt.
   let reading=false
   async function read(path){
-    if(!shared || !state || busy || reading || uncertain || blocked)return
+    // A stale form blocks writes, but permission checks must continue.
+    const poll=path.split('?')[0]==='/api/revision'
+    if(!shared || !state || busy || reading || uncertain || (blocked && !poll))return
     const base=state
     reading=true
     try{
       const data=await remote(null,false,path)
-      if(state!==base || busy || uncertain || blocked)return
+      if(state!==base || busy || uncertain)return
       if(data.assigned===false || data.scope!==base.scope || data.role!==base.role || data.generation!==base.generation)
         throw Object.assign(Error('Assignment, sign-in or database changed. Reload and reconcile with the office.'),{status:403})
+      if(blocked)return
       if(!Number.isSafeInteger(data.revision))throw Error('Invalid revision.')
       if(data.revision!==base.revision){
         blocked=true
@@ -211,6 +215,24 @@ export function createStore(shared,actor){
       throw e
     }finally{reading=false}
   }
-  return {read,reconcile,load:()=>run(),refresh:()=>run(),submit:run,get ack(){return ack},get notice(){return notice},
+  async function log(base,table,exhibit){
+    const records=[]
+    const path='/api/log?table='+table+(exhibit?'&exhibit='+encodeURIComponent(exhibit):'')
+    let after=0,total
+    do{
+      if(base!==state)throw Error('Desk changed. Refresh and try again.')
+      const page=await read(path+'&after='+after)
+      if(!page || base!==state)throw Error('Log unavailable. Refresh and try again.')
+      if(!after)total=page.total
+      if(!Array.isArray(page.records) || page.records.length>250 ||
+        (page.next!==null && (!Number.isSafeInteger(page.next) || page.next<=after || page.records.length!==250)))
+        throw Error('Incomplete log.')
+      records.push(...page.records)
+      after=page.next
+    }while(after!==null)
+    if(!exhibit && records.length!==total)throw Error('Incomplete log.')
+    return records
+  }
+  return {read,log,reconcile,load:()=>run(),refresh:()=>run(),submit:run,get ack(){return ack},get notice(){return notice},
     get unresolved(){return !!uncertain},get busy(){return busy}}
 }

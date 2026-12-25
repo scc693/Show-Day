@@ -1,5 +1,5 @@
 import {healthIdentity} from './identity.js'
-import {sharedDesk,revision,exhibit,entryPage,Conflict,Invalid} from './db.js'
+import {sharedDesk,revision,exhibit,entryPage,logPage,Conflict,Invalid} from './db.js'
 import {tables,rights,Denied} from '../public/fair.js'
 
 const send=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
@@ -89,7 +89,8 @@ export default {
     const checkRevision=url.pathname==='/api/revision'
     const checkExhibit=url.pathname==='/api/exhibit'
     const queue=url.pathname==='/api/queue'
-    const page=queue || url.pathname==='/api/entries'
+    const logs=url.pathname==='/api/log'
+    const page=logs || queue || url.pathname==='/api/entries'
     if(!login && !page && !checkExhibit && !lookup && !checkRevision && url.pathname!=='/api/desk') return send({error:'Unknown route.'},404)
     if(!env.DB || !env.ACCESS_AUD || !env.ACCESS_ISSUER || !env.ROLES_JSON)
       return send({error:'Shared desk is not configured.'},503)
@@ -99,12 +100,14 @@ export default {
     try {
       if(checkRevision || checkExhibit || page){
         if(request.method!=='GET')return send({error:'Unsupported method.'},405)
+        if(logs)return send(await logPage(env.DB,actor,url.origin,url.searchParams))
         if(page)return send(await entryPage(env.DB,actor,url.origin,url.searchParams,queue))
         if(checkExhibit)return send(await exhibit(env.DB,actor,url.origin,url.searchParams.getAll('tag')))
         return send(await revision(env.DB,actor,url.origin,url.searchParams.get('session')))
       }
+      const routine=request.headers.get('X-Show-Day-View')==='current'
       const view=data=>send(actor.role==='admin'?{...data,canRestore:env.ISOLATED_RESTORE==='yes'}:data)
-      if(!lookup && request.method==='GET') return view(await sharedDesk(env.DB,actor,url.origin))
+      if(!lookup && request.method==='GET') return view(await sharedDesk(env.DB,actor,url.origin,null,false,routine))
       if(request.method!=='POST') return send({error:'Unsupported method.'},405)
       if(request.headers.get('Origin')!==url.origin || request.headers.get('Content-Type')!=='application/json')
         return send({error:'Use the Show Day form.'},403)
@@ -113,7 +116,7 @@ export default {
       const op=JSON.parse(body)
       if(!op || typeof op.action!=='string' || !rights[actor.role]?.includes(op.action)) return send({error:'Not authorized.'},403)
       if(['recover','restore'].includes(op.action) && env.ISOLATED_RESTORE!=='yes') return send({error:'Restore requires an isolated target.'},403)
-      return view(await sharedDesk(env.DB,actor,url.origin,op,lookup))
+      return view(await sharedDesk(env.DB,actor,url.origin,op,lookup,routine))
     } catch(e) {
       if(e instanceof Denied) return send({error:e.message},403)
       if(checkRevision || checkExhibit || page){

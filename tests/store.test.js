@@ -173,3 +173,25 @@ test('a revoked seat at equal revision invalidates local access',async t=>{
   await assert.rejects(store.read('/api/revision?session=one'),{status:403})
   await assert.rejects(store.submit({action:'draft'}),/Refresh/)
 })
+
+test('a stale draft still checks revocation without allowing writes',async t=>{
+  const {server}=browser(t)
+  const store=createStore(true)
+  await store.load()
+  server.view={...view,revision:9}
+  await assert.rejects(store.read('/api/revision'),{status:409})
+  server.mode='redirect'
+  await assert.rejects(store.read('/api/revision'),{status:403})
+  await assert.rejects(store.submit({action:'save'}),/Refresh/)
+})
+
+test('a backup may not combine logs across revisions or accept a truncated page',async t=>{
+  const {server}=browser(t)
+  const store=createStore(true)
+  const base=await store.load()
+  server.view={...view,total:2,records:[{}],next:null}
+  await assert.rejects(store.log(base,'history'),/Incomplete/)
+  t.mock.method(globalThis,'fetch',async path=>Response.json(path.endsWith('after=0')?
+    {...view,total:251,records:Array(250).fill({}),next:250}:{...view,revision:9,records:[{}],next:null}))
+  await assert.rejects(store.log(base,'history'),{status:409})
+})

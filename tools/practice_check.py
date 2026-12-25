@@ -1,5 +1,6 @@
 """Practice only. Fulfill every browser request from local source files."""
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -42,7 +43,7 @@ def restore(p, name, data):
 
 
 with sync_playwright() as playwright:
-    browser = playwright.chromium.launch()
+    browser = playwright.chromium.launch(executable_path=os.getenv('CHROMIUM'))
     source = page(1280)
     restore(source, 'capacity.json', fixture)
     with source.expect_download() as export:

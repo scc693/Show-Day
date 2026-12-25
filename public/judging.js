@@ -4,7 +4,7 @@ import {matches} from './fair.js'
 import {searchable,station} from './records.js'
 import {scanner} from './camera.js'
 
-export function decisions(s){
+export function decisions(s,loadHistory){
   const office=s.role==='admin'
   // Index once per render. A class can have hundreds of tags and several
   // decision versions per tag. Do not scan the whole log inside every card.
@@ -54,8 +54,21 @@ export function decisions(s){
       }))
       const history=el('details')
       history.append(el('summary','Decision history'))
-      for(const h of log)
-        history.append(el('p',[h.time,h.tag,h.state,h.choice,h.reason].join(' · ')))
+      function show(records){
+        for(const h of records)history.append(el('p',[h.time,h.tag,h.state,h.choice,h.reason].join(' · ')))
+      }
+      if(!s.partial)show(log)
+      else if(d)history.ontoggle=async()=>{
+        if(!history.open)return
+        history.ontoggle=null
+        const message=el('p','Loading…')
+        history.append(message)
+        const records=await loadHistory(s,r.id)
+        if(records){
+          message.remove()
+          show(records)
+        }else message.textContent='Refresh to load history.'
+      }
       card.append(history)
     }else if(!r.award && (!d || d.state==='Reopened' || d.editable && ['Draft','Returned'].includes(d.state))){
       for(const t of s.sessions.filter(t=>matches(r,t) && t.response==='Confirmed' && !t.cancelled &&

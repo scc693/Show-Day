@@ -2,12 +2,10 @@
 import {DatabaseSync} from 'node:sqlite'
 import {readFileSync,mkdirSync,openSync,closeSync,lstatSync} from 'node:fs'
 import {join} from 'node:path'
-import {sharedArchiveLimit} from '../public/fair.js'
 import {createHash} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
-import {recover,tables} from '../public/fair.js'
-import {unpack} from '../public/package.js'
-import {snapshot} from '../server/db.js'
+import {sharedArchiveLimit,tables} from '../public/fair.js'
+import {unpackForRecovery} from '../public/package.js'
 
 const order=['locations','rows',...tables.slice(1)]
 const migrations=['0001_fair','0002_operations','0003_decisions','0004_vendors','0005_receipts']
@@ -33,34 +31,46 @@ function writer(db,key){
       r.award,-i,r.id,r.station,r.status,r.reason,r.origin)
   }
 }
-async function verify(db,expected,generation,ready){
-  const adapter={batch:ops=>ops.map(stmt=>({results:stmt.all().map(row=>({...row}))}))}
-  // snapshot also binds an absent receipt ID. Keep the adapter read only.
-  adapter.prepare=sql=>({all:()=>db.prepare(sql).all(),bind:(...args)=>({all:()=>db.prepare(sql).all(...args)})})
-  const state=await snapshot(adapter)
+function verify(db,expected,generation,ready){
   const count=table=>db.prepare('SELECT count(*) n FROM '+table).get().n
-  const revision=ready?1:0
   if(db.prepare('PRAGMA integrity_check').get().integrity_check!=='ok' ||
-    db.prepare('PRAGMA foreign_key_check').get() || count('receipts') || count('events')!==revision ||
-    state.revision!==revision || count('exhibitors')!==new Set(expected.rows.map(r=>r.person)).size ||
+    db.prepare('PRAGMA foreign_key_check').get() || count('receipts') || count('events')!==Number(ready) ||
+    count('entries')!==expected.rows.length || count('exhibitors')!==new Set(expected.rows.map(r=>r.person)).size ||
+    count('recovery_progress')!==1 || !/^[a-f0-9]{32}$/.test(generation) ||
     db.prepare('SELECT generation FROM fair_generation WHERE singleton=1').get()?.generation!==generation)
     throw Error('Replacement integrity mismatch.')
+
+  // Compare one row at a time under the same write lock as the ready flag.
+  // A matching JSON payload alone cannot establish the SQLite lookup key.
+  const entries=`SELECT id,station,status,reason,origin,tag,division,dept AS "group",class_name AS section,
+    lot,entry,description,person,fullname,address,award FROM entries JOIN exhibitors USING(person)
+    ORDER BY position DESC, tag`
+  let event
+  for(const key of order){
+    const sql=key==='rows'?entries:'SELECT id,data FROM '+key+' ORDER BY rowid'
+    let index=0
+    for(const row of db.prepare(sql).iterate()){
+      const value=key==='rows'?{...row}:JSON.parse(row.data)
+      if(row.id!==value.id)throw Error('Reconciliation failed for '+key+' key')
+      if(ready && key==='history' && index===expected.history.length && !event){
+        event=value
+        continue
+      }
+      if(!isDeepStrictEqual(value,expected[key][index++]))throw Error('Reconciliation failed for '+key)
+    }
+    if(index!==expected[key].length)throw Error('Reconciliation failed for '+key)
+  }
   if(ready){
-    const event=state.history.pop()
     const audit=db.prepare('SELECT actor,action,summary FROM events WHERE revision=1').get()
     const hash=db.prepare('SELECT hash FROM recovery_progress').get().hash
     if(event?.action!=='recover' || event.actor!=='isolated-recovery' || event.affected!==hash ||
-      audit.actor!==event.actor || audit.action!==event.action || JSON.parse(audit.summary).affected!==hash)
+      audit?.actor!==event.actor || audit.action!==event.action || JSON.parse(audit.summary).affected!==hash)
       throw Error('Missing recovery event.')
-  }
-  for(const key of order){
-    if(!isDeepStrictEqual(state[key],expected[key]))throw Error('Reconciliation failed for '+key)
   }
 }
 
 export async function replaceOffline(bytes,directory,{resume=false,afterBatch=()=>{}}={}){
-  const archive=await unpack(bytes)
-  const data=recover(archive,{local:true})
+  const data=await unpackForRecovery(bytes)
   const hash=createHash('sha256').update(bytes).digest('hex')
   const path=join(directory,'replacement.sqlite')
   if(!resume){
@@ -102,7 +112,7 @@ export async function replaceOffline(bytes,directory,{resume=false,afterBatch=()
     db.exec('BEGIN IMMEDIATE')
     try{
       const {generation,ready}=progress.get(hash)
-      await verify(db,data,generation,ready)
+      verify(db,data,generation,ready)
       if(!ready){
         const event={id:crypto.randomUUID(),actor:'isolated-recovery',action:'recover',
           time:new Date().toISOString(),affected:hash,reason:''}
@@ -110,7 +120,7 @@ export async function replaceOffline(bytes,directory,{resume=false,afterBatch=()
         db.prepare('INSERT INTO events(revision,actor,action,summary) VALUES(1,?,?,?)')
           .run(event.actor,event.action,JSON.stringify({affected:hash,reason:''}))
         db.exec('UPDATE recovery_progress SET ready=1')
-        await verify(db,data,generation,true)
+        verify(db,data,generation,true)
       }
       db.exec('COMMIT')
       return {generation,entries:data.rows.length,decisions:data.decisions.length,ready:true}

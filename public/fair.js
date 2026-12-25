@@ -354,6 +354,7 @@ function schedule(s,t){
 
 const collections=['rows',...tables]
 export function full(s){
+  check(!s.partial,'Load the complete backup first.')
   const data=Object.fromEntries(collections.map(k=>[k,s[k]]))
   data.staff=data.staff.map(p=>({...p,account:'',active:false}))
   const counts=Object.fromEntries(collections.map(k=>[k,data[k].length]))

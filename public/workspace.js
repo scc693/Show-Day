@@ -1,6 +1,6 @@
 import {buildLabel} from './build.js'
 import {books,backups} from './books.js'
-import {find,latest,fairNow} from './fair.js'
+import {find,fairNow} from './fair.js'
 import {maps,vendors} from './hall.js'
 import {decisions} from './judging.js'
 import {people,schedule} from './schedule.js'
@@ -216,7 +216,7 @@ function today(s){
     const work=s.sessions.filter(t=>!t.cancelled)
     card('Schedule','Open seats',work.reduce((n,t)=>n+t.capacity-s.seats.filter(a=>a.session===t.id && a.accepted && find(s.staff,a.staff).active).length,0),true)
     card('Schedule','Judges overdue',work.filter(t=>t.response==='Confirmed' && !t.arrived && t.start<=fairNow(s)).length,true)
-    card('Review','Submitted',s.rows.filter(r=>latest(s,r.id)?.state==='Submitted').length,true)
+    card('Review','Submitted',[...new Map(s.decisions.map(d=>[d.exhibit,d.state])).values()].filter(v=>v==='Submitted').length,true)
     card('Vendors','Confirmed without booth',s.vendors.filter(v=>v.response==='Confirmed' && !s.reservations.some(b=>b.vendor===v.id && b.state==='Assigned')).length,true)
   }
   if(blind)card('Schedule','Open shifts',s.sessions.filter(t=>t.published && t.claimable && !t.cancelled && t.response==='Confirmed' && t.filled<t.capacity).length)
@@ -264,6 +264,28 @@ function browse(s,blind){
   }
   return [controls,output]
 }
+function completeBackup(s){
+  if(!s.partial)return backups(s,shared)
+  const panel=el('div','Loading private backup…')
+  async function prepare(){
+    try{
+      const history=await store.log(s,'history')
+      if(!panel.isConnected)return
+      const decisions=await store.log(s,'decisions')
+      if(panel.isConnected && state===s)
+        panel.replaceChildren(...backups({...s,partial:false,history,decisions},shared))
+    }catch(e){
+      panel.replaceChildren()
+      failure(e)
+    }
+  }
+  prepare()
+  return [panel]
+}
+async function loadHistory(s,id){
+  try{return await store.log(s,'decisions',id)}
+  catch(e){failure(e)}
+}
 function render(){
   const s=state,admin=s.role==='admin',blind=s.role==='judge'
   mode.textContent=(shared?'Shared':'Local · this browser')+' · '+(blind?'recorder':s.role)+' · r'+s.revision
@@ -274,9 +296,9 @@ function render(){
   if(admin || blind)views.Schedule=()=>schedule(s)
   views.Maps=()=>maps(s)
   if(!blind)views.Books=()=>books(s)
-  if(admin)views.Backups=()=>backups(s,shared)
+  if(admin)views.Backups=()=>completeBackup(s)
   if(admin)views.Vendors=()=>vendors(s)
-  if(admin || blind)views[admin?'Review':'Judging']=()=>decisions(s)
+  if(admin || blind)views[admin?'Review':'Judging']=()=>decisions(s,loadHistory)
   if(blind)views['My shifts']=()=>schedule(s,true)
   if(!shared && (admin || blind)){
     const switchTo=async next=>{

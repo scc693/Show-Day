@@ -105,3 +105,30 @@ test('two recorder stations race for one decision and retain immutable versions'
   }
   assert.equal(DB.d.prepare('SELECT count(*) n FROM decisions WHERE exhibit=?').get(row).n,2)
 })
+
+test('only active administrators can reconstruct immutable logs across bounded pages',async t=>{
+  const {DB,get,origin}=await harness(t)
+  const full=await sharedDesk(DB,{id:id(10),role:'admin'},origin)
+  for(const table of ['history','decisions']){
+    const path='log?table='+table
+    for(const role of ['desk','judge'])await get(role,path,403)
+    const records=[]
+    let next=0
+    do{
+      const page=await get('admin',path+'&after='+next)
+      if(!next)assert.equal(page.total,full[table].length)
+      assert.equal(page.revision,full.revision)
+      assert.ok(page.records.length<=250)
+      records.push(...page.records)
+      next=page.next
+    }while(next)
+    assert.deepEqual(records,full[table])
+  }
+  const exhibit=id(10000)
+  const path='log?table=decisions&exhibit='+exhibit
+  assert.deepEqual((await get('admin',path)).records,full.decisions.filter(d=>d.exhibit===exhibit))
+  await get('admin','log?table=staff',422)
+  await get('admin',path+'&after=-1',422)
+  DB.d.exec("UPDATE staff SET data=json_set(data,'$.active',json('false'))")
+  await get('admin',path,403)
+})

@@ -9,21 +9,22 @@ export async function snapshot(db){
 }
 
 // Read current access, fair generation and any receipt in one transaction.
-async function read(db,operationId,role='admin',op,subject){
+async function read(db,operationId,role='admin',op,subject,compact=false){
+  const assignedOnly=role==='judge' && !op
   const single=role==='judge' && op?.decisionOnly===true && ['draft','submit'].includes(op.action)
   if(single && (typeof op.id!=='string' || !/^[\w-]{1,80}$/.test(op.id)))throw new Invalid('Invalid exhibit reference.')
   // Only office administrators consume the audit trail and older versions.
   // A recorder takeover still needs the latest decision on every entry.
-  const selected=tables.filter(k=>role==='admin' ||
-    !['history','vendors','reservations'].includes(k) &&
+  const selected=tables.filter(k=>role==='admin' ? !compact || k!=='history' :
+    !['history','vendors','reservations'].includes(k) && !(assignedOnly && k==='decisions') &&
     (role!=='desk' || ['staff','settings','locations'].includes(k) ||
       k==='decisions' && (op?.action==='status' || op?.action==='save' && op.original)))
   function collection(k){
-    if(single && k==='staff')
+    if((single || assignedOnly) && k==='staff')
       return db.prepare("SELECT data FROM staff WHERE json_extract(data,'$.account')<>'' AND json_extract(data,'$.account')=?").bind(subject)
     if(single && k==='decisions')
       return db.prepare("SELECT data FROM decisions WHERE exhibit=? ORDER BY json_extract(data,'$.version') DESC LIMIT 1").bind(op.id)
-    if(k==='decisions' && role==='judge')
+    if(k==='decisions' && (role==='judge' || compact))
       return db.prepare(`SELECT data FROM decisions WHERE rowid IN
         (SELECT (SELECT d.rowid FROM decisions d WHERE d.exhibit=e.id
           ORDER BY json_extract(d.data,'$.version') DESC LIMIT 1) FROM entries e)`)
@@ -37,9 +38,24 @@ async function read(db,operationId,role='admin',op,subject){
     return db.prepare('SELECT data FROM '+k+' ORDER BY rowid')
   }
   const entrySQL='SELECT id,station,status,reason,origin,tag,division,dept AS "group",class_name AS section,lot,entry,description,person,fullname,address,award FROM entries JOIN exhibitors USING(person)'
+  // Membership can change during a claim or takeover, so only narrow the
+  // initial recorder read here. Never join exhibitor details on this path.
+  let entries
+  if(assignedOnly){
+    entries=db.prepare(`SELECT e.id,e.station,e.status,e.tag,e.division,e.dept AS "group",e.class_name AS section,e.lot,
+        (SELECT d.data FROM decisions d WHERE d.exhibit=e.id
+         ORDER BY json_extract(d.data,'$.version') DESC LIMIT 1) AS decision
+      FROM entries e WHERE (e.station,e.division,e.dept,e.class_name) IN (
+        SELECT t.station,t.data->>'$.division',t.data->>'$.group',t.data->>'$.section'
+        FROM staff p JOIN seats a ON a.staff=p.id JOIN sessions t ON t.id=a.session
+        WHERE json_extract(p.data,'$.account')<>'' AND json_extract(p.data,'$.account')=?
+          AND json_type(a.data,'$.accepted')='true' AND t.data->>'$.response'='Confirmed'
+          AND NOT coalesce(t.data->>'$.cancelled',0))
+      ORDER BY e.position DESC,e.tag`).bind(subject)
+  }else entries=single?db.prepare(entrySQL+' WHERE id=?').bind(op.id):db.prepare(entrySQL+' ORDER BY position DESC, tag')
   const [head,data,...collections]=await db.batch([
     db.prepare('SELECT coalesce(max(revision),0) AS revision FROM events'),
-    single?db.prepare(entrySQL+' WHERE id=?').bind(op.id):db.prepare(entrySQL+' ORDER BY position DESC, tag'),
+    entries,
     ...selected.map(collection),
     db.prepare('SELECT generation FROM fair_generation WHERE singleton=1'),
     db.prepare('SELECT * FROM receipts WHERE operationId=?').bind(operationId||'')
@@ -48,6 +64,9 @@ async function read(db,operationId,role='admin',op,subject){
   const {generation}=collections.pop().results[0]
   const state={revision:head.results[0].revision,rows:data.results,...Object.fromEntries(tables.map(k=>
     [k,collections[selected.indexOf(k)]?.results.map(r=>JSON.parse(r.data))??[]]))}
+  if(assignedOnly){
+    state.decisions=state.rows.flatMap(r=>r.decision?[JSON.parse(r.decision)]:[])
+  }
   return {state,receipt,generation,single}
 }
 function changed(before,after){
@@ -120,7 +139,7 @@ async function readHead(db,actor,origin,session,queries=[]){
 }
 
 // HTTP entry point. A new database must never accept an old unresolved intent.
-export async function sharedDesk(db,actor,origin,op,lookup=false){
+export async function sharedDesk(db,actor,origin,op,lookup=false,routine=false){
   const scope=await actorScope(origin,actor)
   if(op){
     if(!rights[actor.role].includes(op.action) || ['actor','actorId','role'].some(k=>k in op))
@@ -133,8 +152,20 @@ export async function sharedDesk(db,actor,origin,op,lookup=false){
   }
   const durable=op && protectedActions.includes(op.action)
   const hash=durable && (lookup?op.fingerprint:await fingerprint(op))
-  const {state,receipt,generation,single}=await read(db,op?.operationId,actor.role,op,actor.id)
-  const view=s=>({...visible(s,actor),scope,generation})
+  // Restore must prove every collection empty. Older clients still expect
+  // complete exports from /desk and must never receive a truncated book.
+  const compact=routine && actor.role==='admin' && !['restore','recover'].includes(op?.action)
+  const load=()=>read(db,op?.operationId,actor.role,op,actor.id,compact)
+  const {state,receipt,generation,single}=await load()
+  function view(s){
+    const result={...visible(s,actor),scope,generation}
+    if(compact){
+      result.partial=true
+      delete result.history
+      if(s!==state)result.decisions=[...new Map(s.decisions.map(d=>[d.exhibit,d])).values()]
+    }
+    return result
+  }
   const current=view(state)
   if(!op)return current
   if(single && !current.rows.length)throw new Denied('Assignment unavailable.')
@@ -154,7 +185,7 @@ export async function sharedDesk(db,actor,origin,op,lookup=false){
     return {...projected,ack}
   }catch(e){
     if(durable && e instanceof Conflict){
-      const winner=await read(db,op.operationId,actor.role,op)
+      const winner=await load()
       if(winner.receipt && winner.generation===generation){
         const ack=authorizeReceipt(winner.state,actor,winner.receipt,scope,op.action,hash)
         return {...view(winner.state),ack}
@@ -268,4 +299,25 @@ export async function entryPage(db,actor,origin,params,queue){
     return row
   })
   return {...metadata,rows,decisions,next}
+}
+
+// Admin-only immutable logs. SQLite row order is the archive order.
+// The caller checks the signed-in scope, generation and revision on every page.
+export async function logPage(db,actor,origin,params){
+  if(actor.role!=='admin')throw new Denied('Not authorized.')
+  const table=params.get('table'),exhibit=params.get('exhibit')
+  const after=params.get('after')??'0'
+  if(!['history','decisions'].includes(table) || !/^\d+$/.test(after) || !Number.isSafeInteger(Number(after)) ||
+    (exhibit!==null && (table!=='decisions' || !/^[\w-]{1,80}$/.test(exhibit))))
+    throw new Invalid('Invalid log request.')
+  const query=exhibit===null?
+    db.prepare('SELECT rowid AS cursor,data FROM '+table+' WHERE rowid>? ORDER BY rowid LIMIT 251').bind(Number(after)):
+    db.prepare(`SELECT json_extract(data,'$.version') AS cursor,data FROM decisions
+      WHERE exhibit=? AND json_extract(data,'$.version')>? ORDER BY json_extract(data,'$.version') LIMIT 251`)
+      .bind(exhibit,Number(after))
+  const queries=[query]
+  if(Number(after)===0 && exhibit===null)queries.push(db.prepare('SELECT count(*) AS total FROM '+table))
+  const {metadata,extra}=await readHead(db,actor,origin,null,queries)
+  const rows=extra[0].results
+  return {...metadata,total:extra[1]?.results[0].total,records:rows.slice(0,250).map(r=>JSON.parse(r.data)),next:rows.length>250?rows[249].cursor:null}
 }
