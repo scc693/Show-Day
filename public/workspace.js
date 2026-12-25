@@ -161,7 +161,7 @@ function failure(e){
   if(!state && shared && e.status!==409) status.append(el('a','Sign in',{href:'/api/login'}))
 }
 async function load(){
-  const role=state?.role,scope=state?.scope
+  const role=state?.role,scope=state?.scope,generation=state?.generation
   const draft=dirty && page==='Check-in' && role && Object.fromEntries(new FormData(content.querySelector('form')))
   if(store.busy || dirty && !draft && !confirm('Refresh and discard this unsaved form? Cancel to keep editing.'))return
   main.inert=true
@@ -174,7 +174,9 @@ async function load(){
     if(store.ack){
       tell('Saved · '+confirmation(store.ack))
     }
-    if(draft && state.role===role && state.scope===scope && (!store.ack || editedAfterSend)){
+    if(draft && state.generation!==generation){
+      tell('Database replaced. Reconcile the previous draft with the office before re-entering it.')
+    }else if(draft && state.role===role && state.scope===scope && (!store.ack || editedAfterSend)){
       const f=content.querySelector('form')
       for(const k of ['tag','person','fullname','address','division','group','section','sub','lot','entry','description','station','samePerson','sameClass']){
         const input=f.elements.namedItem(k)

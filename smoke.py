@@ -194,6 +194,16 @@ def rehearsal(browser, url):
     expect(old.locator('header')).to_contain_text('r9')
     old.context.close()
 
+    # Same identity and revision, different empty replacement database.
+    switched=profile('pat')
+    click(switched,'Check-in')
+    fill(switched,tag='00075')
+    switched.set_extra_http_headers({'x-profile':'pat','x-isolated':'yes'})
+    click(switched,'Refresh')
+    expect(switched.locator('[role=status]')).to_contain_text('Database replaced')
+    expect(switched.locator('[name=tag]')).to_have_value('')
+    switched.context.close()
+
     o=profile('office')
     click(o,'Maps')
     for kind,name in [('Building','Hall A'),('Table','Table 4'),('Table','Table 5'),('Booth','B2'),('Booth','B3')]:
