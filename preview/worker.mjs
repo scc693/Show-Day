@@ -15,7 +15,8 @@ async function authorized(req,env){
     !claims.aud.includes(env.AUD)||!Number.isFinite(claims.exp)||claims.exp<=now||
     claims.nbf>now||claims.email?.toLowerCase()!==env.OWNER.toLowerCase())return false
   if(now>=refreshAt||!keys.some(k=>k.kid===kid)){
-    const response=await fetch(issuer+'/cdn-cgi/access/certs',{redirect:'error'})
+    // With the January 2026 runtime, manual returns a 3xx without following it.
+    const response=await fetch(issuer+'/cdn-cgi/access/certs',{redirect:'manual'})
     if(!response.ok)return false
     keys=(await response.json()).keys
     refreshAt=now+300
@@ -71,7 +72,16 @@ export default {
   async fetch(req,env){
     const url=new URL(req.url)
     if(url.origin!==origin||url.searchParams.has('shared')||url.searchParams.has('classic'))return reply(403)
-    if(!await authorized(req,env).catch(()=>false))return reply(403)
+    if(!await authorized(req,env).catch(()=>false)){
+      if(url.pathname!=='/')return reply(403,'Access verification failed.')
+      return reply(403,`<!doctype html><html lang="en"><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>Show Day · Sign-in check</title>
+        <main style="font:17px/1.5 system-ui;color:#123b30;max-width:32rem;margin:10vh auto;padding:1rem">
+          <h1>Show Day 2.0</h1><p>We couldn’t verify this session. No fair data was loaded.</p>
+          <a href="/">Try again</a> or <a href="/cdn-cgi/access/logout">sign out and start over</a>.
+        </main></html>`,'text/html')
+    }
     if(url.pathname==='/api/fairs/0')return workspace(req,env.PINE)
     if(url.pathname==='/api/fairs/1')return workspace(req,env.CEDAR)
     if(req.method!=='GET'||!Object.hasOwn(files,url.pathname))return reply(404)

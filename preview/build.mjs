@@ -7,6 +7,7 @@ for(const name of ['desk.js','desk.css','fixtures.js','trails.js','icons.js','IC
   files['/'+name]=[read((local?'./':'../public/')+name),name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':'text/plain']
 }
 files['/']=[read('../public/index.html')
+  .replace('<body>', '<body><main role="status"><h1>Show Day 2.0</h1><p>Opening the private desk…</p><p>If this takes more than a few seconds, <a href="/">try again</a>.</p></main>')
   .replace('./loopback.js','./start.js')
   .replace("connect-src 'none'","connect-src 'self'")
   .replace('Local practice','2.0 private test'),'text/html']

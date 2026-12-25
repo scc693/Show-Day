@@ -17,7 +17,12 @@ const fixture=i=>{
 const env={PINE:fixture(0),CEDAR:fixture(1),OWNER:'owner@example.invalid',AUD:'synthetic'}
 const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048})
 const issuer='https://clearteck.cloudflareaccess.com'
-globalThis.fetch=async url=>{
+let redirectKeys=true
+globalThis.fetch=async (url,options)=>{
+  // Match the deployed 2026-01-01 Workers compatibility date.
+  if(options.redirect==='error')throw new TypeError('Unsupported redirect mode')
+  assert.equal(options.redirect,'manual')
+  if(redirectKeys)return Response.redirect('https://other.invalid/')
   assert.equal(url,issuer+'/cdn-cgi/access/certs')
   return Response.json({keys:[{kid:'local',...publicKey.export({format:'jwk'})}]})
 }
@@ -32,6 +37,10 @@ const call=(path,body,jwt=token(),source=origin)=>worker.fetch(new Request(origi
   headers:{Origin:source,'Content-Type':'application/json','Cf-Access-Jwt-Assertion':jwt}
 }),env)
 const pine='/api/fairs/0',cedar='/api/fairs/1'
+const refused=await call('/')
+assert.equal(refused.status,403)
+assert.match(await refused.text(),/Try again/)
+redirectKeys=false
 for(const jwt of ['',token({aud:['other']}),token({exp:1}),token({email:'other@example.invalid'}),token({iss:'other'})]){
   for(const p of ['/',pine,'/desk.js'])assert.equal((await call(p,undefined,jwt)).status,403)
 }
