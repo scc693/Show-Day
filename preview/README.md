@@ -14,3 +14,9 @@ The owner authorized this branch, the private test hostname and its dedicated re
 Run `node preview/test.mjs` with Node 24 from the repository root. The tests use synthetic tokens, mock signing keys and two in-memory SQLite databases. Run `node preview/build.mjs > /tmp/showday-v2.mjs` to produce the Worker module. Only the allowlisted desk assets and private adapter enter the bundle. The local entry point keeps its loopback guard and connection ban. The private build permits same-origin calls for the two API paths and excludes the classic workspace.
 
 Before a separately authorized update, verify the exact name, database IDs, Access audience and policy. Keep the owner secret in Cloudflare. Upload the module with the dedicated bindings only. Verify that logged-out requests to /, /desk.js and /api/fairs/0 redirect to Access. Sign in, change a synthetic Pine table, reload and confirm Cedar is unchanged. For rollback, restore a verified version of this Worker with its original private bindings, or detach this hostname while retaining Access. Never route to production as a fallback.
+
+## Operations suite review
+
+The private root and /?suite open the operations suite. /?visit=<fair ID> opens its visitor view in the same browser profile. The suite uses IndexedDB on the preview origin. Use only fictional records, save a local backup before clearing browser data and keep the same browser profile when checking persistence. The cloud and site controls simulate two replicas in that browser.
+
+Use /?desk for the previous two-fair D1 desk. Existing /?fair and /?kiosk links remain supported. Every page, script and API stays behind the same owner-only Access check. No shared mode or additional database bindings are used. Build from the repository root on Node 24. The preview build regenerates the suite modules before packaging its allowlist.

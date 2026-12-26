@@ -42,10 +42,29 @@ assert.equal(refused.status,403)
 assert.match(await refused.text(),/Try again/)
 redirectKeys=false
 for(const jwt of ['',token({aud:['other']}),token({exp:1}),token({email:'other@example.invalid'}),token({iss:'other'})]){
-  for(const p of ['/',pine,'/desk.js'])assert.equal((await call(p,undefined,jwt)).status,403)
+  for(const p of ['/',pine,'/desk.js','/?suite','/?visit=example','/suite.js','/core/domain.js'])assert.equal((await call(p,undefined,jwt)).status,403)
 }
 for(const path of ['/?shared=1','/?classic'])assert.equal((await call(path)).status,403)
 for(const path of ['/','/start.js','/desk.js','/persistence.js'])assert.equal((await call(path)).status,200)
+for(const path of ['/?desk','/?visit=example','/suite.css','/suite.js','/icons.js','/desk.js','/start.js']){
+  assert.equal((await call(path)).status,200,path)
+}
+// Follow the browser's import graph, including lazy imports, so a missing module fails the build.
+const checked=new Set()
+async function checkImports(path){
+  if(checked.has(path))return
+  checked.add(path)
+  const response=await call(path)
+  assert.equal(response.status,200,path)
+  assert.match(response.headers.get('content-type'),/javascript/)
+  const source=await response.text()
+  for(const [,relative] of source.matchAll(/(?:from\s*|import\(\s*)['"](\.[^'"]+\.js)['"]/g)){
+    await checkImports(new URL(relative,origin+path).pathname)
+  }
+}
+await checkImports('/start.js')
+assert.ok(checked.has('/core/domain.js')&&checked.has('/vault.js'))
+for(const path of ['/loopback.js','/workspace.js','/lab/api.mjs'])assert.equal((await call(path)).status,404)
 const snapshot=async p=>(await call(p)).json()
 const before=await snapshot(cedar),change=await snapshot(pine)
 change.state.entries[0].table='Z9'
