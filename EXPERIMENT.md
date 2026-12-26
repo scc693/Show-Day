@@ -47,3 +47,7 @@ Run `python3 -m http.server 8173 --bind 127.0.0.1 --directory public`. At http:/
 ### Local evidence
 
 Run `node --test tests/platform.mjs`, `node preview/test.mjs` (mocked requests and in-memory databases) and `python tests/office.py` (Playwright with system Chromium). The loopback rehearsal covered all new modules, disabled intake, a conflicting rental, adjacent event, cancellation and a second fair. The browser requested only loopback assets before and after. The local desk added office.js, operation-store.js and platform.js. The shared flag still blocked startup. Port reviewed slices independently under BRANCHES.md.
+
+## Independent operations workspace
+
+See [Operations rehearsal](OPERATIONS.md) for the follow-up to 80866d8, including reproducible steps, architecture and release exclusions. A manager can set up multiple fairs without editing fixtures. The rehearsal exercised distinct editions, disabled bookings, gate scans, public requests, an offline operating window and recovery into a fresh fair. Browser traces before and after contained only loopback static resources. The lab remains isolated from the private preview and live data.

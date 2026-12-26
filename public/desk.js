@@ -48,6 +48,7 @@ function render(message=''){
   document.body.innerHTML=`<aside>${brand}
     ${role===5?'<h3>Platform</h3>':`<label class="fair">${icon('tent',23)}<span>${fairs[fair]}<small>2027 season</small></span>${icon('chevrons-up-down',16)}<select aria-label="Preview fair">${options(fairs,fairs[fair])}</select></label>`}
     <nav>${available.map((p,i)=>(i===0?'<h3>Workspace</h3>':p==='Fair map'?'<h3>Fairgrounds</h3>':'')+(p==='Kiosk mode'?kioskLink():action('nav:'+p,p,navIcons[p]??tools?.icons[p],p===page?'active':''))).join('')}</nav>
+    ${tools&&manager()?'<a href="?suite">Operations suite ↗</a>':''}
     <footer>${icon('flask-conical',17)} ${environment}</footer></aside>
     <section><header><span class="crumb">${role===5?'Platform':'Workspace'} ${icon('chevron-right',15)} <b>${page}</b></span>
     <label class="role"><small>Preview as</small>${icon('user-round',17)}${roles[role]}${icon('chevron-down',16)}<select aria-label="Preview as">${options(roles,roles[role])}</select></label></header>

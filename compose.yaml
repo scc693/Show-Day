@@ -1,0 +1,19 @@
+# Synthetic rehearsal only. Use an existing local Node image on Linux.
+services:
+  rehearsal:
+    image: node:24-alpine
+    pull_policy: never
+    network_mode: host
+    read_only: true
+    user: node
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    working_dir: /tmp
+    volumes:
+      - ./lab:/inputs/lab:ro
+      - ./public:/inputs/public:ro
+      - ./src:/inputs/src:ro
+      - ./build.mjs:/inputs/build.mjs:ro
+    tmpfs:
+      - /tmp:mode=1777
+    command: ["sh", "-ec", "mkdir -p /tmp/show-day && cp -R /inputs/. /tmp/show-day/ && cd /tmp/show-day && exec node lab/serve.mjs"]
