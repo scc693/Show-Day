@@ -1,8 +1,9 @@
-import {environment,key,load,persist} from './persistence.js'
+import * as adapter from './persistence.js'
 import icons from './icons.js'
 import {departments,fairs,roles,statuses} from './fixtures.js'
 import {trailMap} from './trails.js'
 
+const {environment,key,load,persist,officeTools:tools}=adapter
 const $=s=>document.querySelector(s)
 const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
 function icon(key,size=19){
@@ -35,6 +36,9 @@ function navigate(next){
 }
 function render(message=''){
   data=load(fair)
+  const officeState=tools&&!kiosk?tools.read(fair):null
+  const available=officeState?tools.pages(menu[role],manager(),officeState):menu[role]
+  if(!kiosk&&!available.includes(page))page=available[0]
   document.title=page+' · '+(role===5?'Show Day':fairs[fair])
   if(kiosk){
     document.body.innerHTML=`<header>${brand}<b>${fairs[fair]} · 2027</b></header><main><h1>Fair map</h1></main>`
@@ -43,7 +47,7 @@ function render(message=''){
   }
   document.body.innerHTML=`<aside>${brand}
     ${role===5?'<h3>Platform</h3>':`<label class="fair">${icon('tent',23)}<span>${fairs[fair]}<small>2027 season</small></span>${icon('chevrons-up-down',16)}<select aria-label="Preview fair">${options(fairs,fairs[fair])}</select></label>`}
-    <nav>${menu[role].map((p,i)=>(i===0?'<h3>Workspace</h3>':p==='Fair map'?'<h3>Fairgrounds</h3>':'')+(p==='Kiosk mode'?kioskLink():action('nav:'+p,p,navIcons[p],p===page?'active':''))).join('')}</nav>
+    <nav>${available.map((p,i)=>(i===0?'<h3>Workspace</h3>':p==='Fair map'?'<h3>Fairgrounds</h3>':'')+(p==='Kiosk mode'?kioskLink():action('nav:'+p,p,navIcons[p]??tools?.icons[p],p===page?'active':''))).join('')}</nav>
     <footer>${icon('flask-conical',17)} ${environment}</footer></aside>
     <section><header><span class="crumb">${role===5?'Platform':'Workspace'} ${icon('chevron-right',15)} <b>${page}</b></span>
     <label class="role"><small>Preview as</small>${icon('user-round',17)}${roles[role]}${icon('chevron-down',16)}<select aria-label="Preview as">${options(roles,roles[role])}</select></label></header>
@@ -52,6 +56,8 @@ function render(message=''){
   if($('.fair select'))$('.fair select').onchange=e=>{fair=fairs.indexOf(e.target.value);navigate(menu[role][0])}
   if(['Exhibits','Exhibitors','Check-in'].includes(page))directory()
   else if(page==='Fair map')map()
+  else if(manager()&&tools&&Object.hasOwn(tools.icons,page))
+    tools.show({fair,page,state:officeState,append,modal,esc,render})
   else operations()
   if(message){
     const note=document.createElement('output')
@@ -211,10 +217,10 @@ document.addEventListener('click',async e=>{
   }
 })
 window.addEventListener('storage',e=>{
-  if(e.key!==key(fair)&&!(role===5&&fairs.some((_,i)=>e.key===key(i))))return
+  if(e.key!==key(fair)&&e.key!==tools?.key(fair)&&!(role===5&&fairs.some((_,i)=>e.key===key(i))))return
   const dialog=$('dialog[open]')
   if(!dialog)return render()
-  if(dialog.querySelector('[role=alert]'))return
+  if(dialog.querySelector(':scope > [role=alert]'))return
   dialog.insertAdjacentHTML('afterbegin','<p role="alert">Another tab changed this fair. Copy any drafts, then close to reload.</p>')
   dialog.querySelectorAll('button:not([data-do=close])').forEach(b=>b.disabled=true)
   dialog.querySelector('form').onsubmit=e=>e.preventDefault()
