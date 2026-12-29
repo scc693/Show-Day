@@ -8,7 +8,7 @@ const patterns=[
   0x0a2,0x08a,0x02a,0x094
 ]
 export function barcode(code){
-  if(!/^[A-Z0-9.-]{1,24}$/.test(code))throw Error('Use 1–24 uppercase letters, digits, dots or hyphens.')
+  if(!/^[A-Z0-9.-]{1,36}$/.test(code))throw Error('Use 1–36 uppercase letters, digits, dots or hyphens.')
   let x=12,bars=''
   for(const char of '*'+code+'*'){
     const pattern=patterns[codes.indexOf(char)]

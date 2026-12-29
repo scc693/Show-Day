@@ -82,8 +82,9 @@ with sync_playwright() as pw:
     add(dict(code='Pass-1',validFrom='2025-01-01',validTo='2030-01-01'))
     click('Print pass')
     expect(p.locator('dialog svg')).to_have_count(1)
+    token = p.locator('dialog svg').get_attribute('aria-label').split()[1]
     click('Close')
-    p.locator('#scan input').fill('Pass-1')
+    p.locator('#scan input').fill(token)
     click('Admit')
     expect(p.locator('em')).to_have_text('Used')
     click('Administration')

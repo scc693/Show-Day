@@ -9,23 +9,41 @@ async function digest(payload:string){
   const hash=await crypto.subtle.digest('SHA-256',encoder.encode(payload))
   return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')
 }
+export function checkSize(bytes:number){
+  check(bytes<=128*1024*1024,'Backup exceeds 128 MiB.')
+}
 export async function snapshot(pair:Installation){
   check(pair.online&&pair.cloud.head.authority==='cloud'&&!pair.pending.length,'Reconcile and return to cloud before backup.')
   check(JSON.stringify(pair.cloud)===JSON.stringify(pair.site),'Verify both replicas before backup.')
-  const payload=JSON.stringify({...pair.cloud,review:pair.review})
-  return {format:'show-day/2.0-lab',payload,digest:await digest(payload)}
+  const {base,journal,head}=pair.cloud
+  const payload=JSON.stringify({base,journal,headDigest:await digest(JSON.stringify(head)),review:pair.review})
+  const file={format:'show-day/2.0-journal',payload,digest:await digest(payload)}
+  checkSize(encoder.encode(JSON.stringify(file,null,2)).length)
+  return file
 }
 export async function restoreCopy(file:{format:string,payload:string,digest:string}){
-  check(file.format==='show-day/2.0-lab'&&typeof file.payload==='string'&&await digest(file.payload)===file.digest,'Damaged or incompatible backup.')
-  const {base,head,journal,review}=JSON.parse(file.payload)
+  const legacy=file.format==='show-day/2.0-lab'
+  checkSize(encoder.encode(JSON.stringify(file)).length)
+  check((legacy||file.format==='show-day/2.0-journal')&&typeof file.payload==='string'&&await digest(file.payload)===file.digest,'Damaged or incompatible backup.')
+  const {base,head,headDigest,journal,review}=JSON.parse(file.payload)
   const pristine=provision(base.name,base.zone,base.editions[0].name,'practice',base.enabled)
   pristine.id=base.id
   pristine.generation=base.generation
   pristine.edition=pristine.editions[0].id=base.edition
   check(JSON.stringify(base)===JSON.stringify(pristine),'Unexpected initial state.')
   const source=install(pristine).cloud
-  for(const entry of journal)append(source,entry)
-  check(source.head.authority==='cloud'&&JSON.stringify(source.head)===JSON.stringify(head),'Could not reconcile backup.')
+  for(const entry of journal){
+    const {cmd}=entry
+    if(cmd.change.type==='scan'&&cmd.change.code.trim().length<=24){
+      const code=cmd.change.code.trim().toUpperCase()
+      const pass=source.head.rows.find(r=>r.module==='tickets'&&r.edition===source.head.edition&&r.data.code===code)
+      check(pass,'Missing historical pass.')
+      cmd.change.code=pass.id
+    }
+    append(source,entry)
+  }
+  check(source.head.authority==='cloud'&&(legacy?JSON.stringify(source.head)===JSON.stringify(head):
+    await digest(JSON.stringify(source.head))===headDigest),'Could not reconcile backup.')
   // Restore into a distinct workspace. Rebuild the journal with a fresh generation and fair ID.
   pristine.id=uid()
   pristine.generation=uid()

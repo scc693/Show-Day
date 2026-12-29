@@ -5,7 +5,7 @@ import {catalog,keys,profiles,admin,roles,can,expand} from './core/catalog.js'
 import {uid,current,provision,member,command,rows,view,portal,awards,cents,expectedCash,visible} from './core/domain.js'
 import {instant,wallTime} from './core/time.js'
 import {install,active,append,sync,submitRequest,transfer} from './core/replica.js'
-import {snapshot,restoreCopy} from './core/backup.js'
+import {snapshot,restoreCopy,checkSize} from './core/backup.js'
 import * as vault from './vault.js'
 import {decodeArchive,searchArchive} from './history.js'
 
@@ -145,7 +145,7 @@ function actions(r){
 function records(){
   const result=view(s,account,page,offset,50)
   const add=!['Volunteer','Judge','Gate attendant'].includes(m.role)&&(m.role!=='Concession operator'||page==='sales')
-  const extra=page==='tickets'?'<form id="scan" class="actions"><input required aria-label="Pass code" placeholder="Scan or enter code" name="code"><button class="primary">Admit</button></form>':''
+  const extra=page==='tickets'?'<form id="scan" class="actions"><input required aria-label="Issuance ID" placeholder="Scan or enter issuance ID" name="code"><button class="primary">Admit</button></form>':''
   return `<div class="line"><h1>${title(page)}</h1>${add?btn('add','Add record','primary'):''}</div>${extra}
     <div class="line"><input id="filter" placeholder="Search this page" aria-label="Search this page">
     <div class="actions">${offset?btn('prev','Previous'):''}${result.length===50?btn('next','Next'):''}</div></div>`+
@@ -191,7 +191,7 @@ function settings(){
     '<div class="actions">'+btn('setup','New fair')+btn('brand','Fair identity')+btn('edition','New edition')+btn('modules','Configure modules','primary')+btn('backup','Save backup')+btn('recover','Recover a copy')+'</div></article>'+
     '<article><div class="line"><h2>Team access</h2>'+btn('access','Manage account')+'</div>'+
     s.members.map(x=>'<p>'+esc(x.account)+' · '+esc(x.role)+'</p>').join('')+'</article>'+
-    '<article><h2>On-site rehearsal</h2>'+dl({writer:s.authority,connection:pair.online?'Connected':'Offline',cloud:pair.cloud.head.revision,site:pair.site.head.revision,pending:pair.pending.length,window:pair.window?wallTime(pair.window.start,s.zone)+' – '+wallTime(pair.window.end,s.zone):'Unscheduled'})+
+    '<article><h2>On-site rehearsal</h2>'+dl({writer:s.authority,connection:pair.online?'Connected':'Offline',cloud:pair.cloud.head.revision,site:pair.site.head.revision,pending:pair.pending.length,window:(s.window??pair.window)?wallTime((s.window??pair.window).start,s.zone)+' – '+wallTime((s.window??pair.window).end,s.zone):'Unscheduled'})+
     (pair.review||[]).map(entry=>'<p>Needs manual follow-up · '+esc(Object.values(entry.cmd.change.fields).join(' · '))+'</p>').join('')+
     (m.role==='Owner'?'<div class="actions">'+(s.authority==='cloud'?btn('schedule','Schedule window'):btn('network',pair.online?'Disconnect':'Reconnect'))+btn('transfer',s.authority==='cloud'?'Transfer to site':'Return to cloud')+'</div>':'')+'</article>'
 }
@@ -339,7 +339,7 @@ async function action(type,key){
     const row=fresh.rows.find(r=>r.id===key&&r.module==='tickets'&&r.status==='Issued'&&current(fresh,r))
     if(!row||!visible(fresh,member(fresh,account),row))throw Error('Pass unavailable.')
     const d=row.data
-    return printSheet(fresh.name,'<p>'+esc(d.kind+' · '+d.validFrom+' – '+d.validTo)+'</p>'+barcode(d.code)+'<h2>'+esc(d.code)+'</h2>')
+    return printSheet(fresh.name,'<p>'+esc(d.kind+' · '+d.validFrom+' – '+d.validTo)+'</p>'+barcode(row.id.toUpperCase())+'<p>'+esc(row.id.toUpperCase())+'</p>'+'<h2>'+esc(d.code)+'</h2>')
   }
   if(type==='book'){
     const fresh=active(await vault.read(id)).head
@@ -352,7 +352,7 @@ async function action(type,key){
     input('accent','Accent','color',s.brand?.accent||'#ffda81')+input('editionLabel','Edition label','text',s.brand?.editionLabel||'Edition'),
     brand=>write({type:'brand',brand}))
   if(type==='file'){
-    const fresh=active(await vault.read(id)).head
+    const fresh=active(await vault.read(id,key)).head
     const r=fresh.rows.find(x=>x.id===key&&x.file)
     if(!r||!visible(fresh,member(fresh,account),r))throw Error('File unavailable.')
     const a=document.createElement('a')
@@ -362,13 +362,13 @@ async function action(type,key){
     return
   }
   if(type==='backup'){
-    const fresh=await vault.read(id)
+    const fresh=await vault.read(id,true)
     if(!admin(member(active(fresh).head,account)))throw Error('Access denied')
     return download('show-day-rehearsal.json',await snapshot(fresh))
   }
   if(type==='recover')return modal('Recover a separate fair',input('file','Local rehearsal backup','file')+
     '<p>Use only trusted fictional backups. This creates a separate copy and leaves all current desks intact.</p>',async d=>{
-      if(d.file.size>32*1024*1024)throw Error('Backup exceeds 32 MiB.')
+      checkSize(d.file.size)
       const copy=await restoreCopy(JSON.parse(await d.file.text()))
       await vault.create(copy)
       choose(copy.cloud.head.id)
@@ -385,7 +385,7 @@ async function action(type,key){
   if(type==='nav'){page=key;offset=0;return render()}
   if(type==='prev'||type==='next')offset+=type==='prev'?-50:50
   if(type==='add')return addForm()
-  if(type==='edition')return modal('Start a new edition',input('name','Edition name')+'<p>Seasonal records will move out of the active desk. Year-round records stay available.</p>',d=>write({type:'edition',name:d.name}),'Start edition')
+  if(type==='edition')return modal('Start a new edition',input('name','Edition name')+'<p>Unfinished vendor allocations and unused parking permits expire. Seasonal records will move out of the active desk. Year-round records stay available.</p>',d=>write({type:'edition',name:d.name}),'Start edition')
   if(type==='modules'){
     modal('Configure modules',select('preset','Apply a preset',pairs(['Current',...Object.keys(profiles)]))+
       '<p>Required modules are enabled automatically. Turning a module off keeps its records and bookings.</p>'+checks(s.enabled),
@@ -400,22 +400,17 @@ async function action(type,key){
     '<p>Choose module access for department managers and staff. Other roles have fixed permissions.</p>'+checks([]),
     (d,fd)=>write({type:'access',account:d.account,role:d.role,modules:fd.getAll('enabled')}))
   if(type==='schedule')return modal('Operating window',input('start','Start','datetime-local',wallTime(Date.now()-60000,s.zone))+input('end','End','datetime-local',wallTime(Date.now()+86400000,s.zone)),
-    d=>vault.update(id,p=>{
-      if(member(active(p).head,account).role!=='Owner'||active(p).head.authority!=='cloud')throw Error('Owner in cloud mode required.')
-      const start=instant(d.start,s.zone),end=instant(d.end,s.zone)
-      if(start>=end)throw Error('End must follow start.')
-      p.window={start,end}
-    }))
+    d=>write({type:'schedule',start:instant(d.start,s.zone),end:instant(d.end,s.zone)}))
   if(type==='network'||type==='transfer')return modal('Confirm operating change','<p>'+esc(type==='transfer'?'Verify replication and transfer exclusive write authority.':pair.online?'Simulate a lost internet connection.':'Reconnect and reconcile requests.')+'</p>',
     ()=>vault.update(id,p=>{
-      if(member(active(p).head,account).role!=='Owner'||active(p).head.epoch!==s.epoch||p.online!==pair.online)throw Error('Refresh the workspace.')
+      if(member(active(p).head,account).role!=='Owner'||active(p).head.revision!==s.revision||active(p).head.epoch!==s.epoch||p.online!==pair.online)throw Error('Refresh the workspace.')
       if(type==='transfer')transfer(p,account,Date.now())
       else {p.online=!p.online;if(p.online)sync(p)}
-    }),'Confirm')
+    },true),'Confirm')
   if(type==='import')return modal('Import historical backup',input('year','Year')+input('file','Original synthetic backup','file'),
     async d=>vault.archive(id,account,'import',await decodeArchive(d.file,d.year)),'Import')
   if(type==='export'&&admin(m)){
-    const fresh=active(await vault.read(id)).head
+    const fresh=active(await vault.read(id,true)).head
     if(!admin(member(fresh,account)))throw Error('Access denied')
     return download('operations.json',fresh)
   }

@@ -14,7 +14,7 @@ for(const [entries,people,passes] of [[500,250,1000],[5000,2500,15000],[25000,15
   const start=performance.now()
   const last=view(s,'practice','exhibits',entries-100)
   const mid=performance.now()
-  const next=apply(s,ctx,command(s,{type:'scan',code:'T'+(passes-1)}))
+  const next=apply(s,ctx,command(s,{type:'scan',code:s.rows.at(-1).id}))
   const end=performance.now()
   if(last.length!==100||next.rows.at(-1).status!=='Used')throw Error('Projection failed')
   console.log({entries,people,passes,pageMs:Math.round(mid-start),scanMs:Math.round(end-mid)})

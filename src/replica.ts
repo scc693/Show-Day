@@ -54,7 +54,8 @@ export function transfer(pair:Installation,account:string,now:number){
   const writer=active(pair)
   check(member(writer.head,account).role==='Owner','Owner required.')
   const host=writer.head.authority,target=host==='cloud'?'site':'cloud'
-  if(target==='site')check(pair.window&&now>=pair.window.start&&now<pair.window.end,'Outside the scheduled window.')
+  const window=writer.head.window??pair.window // Pre-command installations
+  if(target==='site')check(window&&now>=window.start&&now<window.end,'Outside the scheduled window.')
   sync(pair)
   const cmd=command(writer.head,{type:'handoff',target,checkpoint:writer.head.revision})
   append(writer,{ctx:{account,host,now},cmd})

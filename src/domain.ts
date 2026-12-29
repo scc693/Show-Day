@@ -7,6 +7,7 @@ type DocumentFile={name:string,base64:string}
 export type Brand={name:string,accent:string,editionLabel:string}
 export type Row={id:string,module:Module,edition:string|null,status:string,data:Fields,file?:DocumentFile,from?:number,to?:number}
 type Change=
+  | {type:'schedule',start:number,end:number}
   | {type:'brand',brand:Brand}
   | {type:'configure',enabled:Module[]}
   | {type:'edition',name:string}
@@ -18,7 +19,7 @@ type Change=
 export type Command={fair:string,generation:string,operation:string,revision:number,epoch:number,change:Change}
 export type Receipt={operation:string,revision:number,account:string,action:string,target:string,at:number,epoch:number}
 export type Fair={
-  version:2,id:string,name:string,brand?:Brand,zone:string,enabled:Module[],members:Member[],
+  window?:{start:number,end:number},version:2,id:string,name:string,brand?:Brand,zone:string,enabled:Module[],members:Member[],
   editions:{id:string,name:string}[],edition:string,rows:Row[],revision:number,
   generation:string,authority:'cloud'|'site',epoch:number,audit:Receipt[],
   decisions:{id:string,award:string,by:string,at:number}[]
@@ -85,6 +86,13 @@ function integer(v:string,min=0,max=999999999){
 export function cents(v:string){
   check(/^\d{1,7}(\.\d{1,2})?$/.test(v),'Enter a nonnegative amount with up to two decimal places.')
   return Math.round(Number(v)*100)
+}
+function drawerCents(value:string){
+  check(/^\d{1,14}(\.\d{1,2})?$/.test(value),'Invalid drawer amount.')
+  const [whole,fraction='']=value.split('.')
+  const total=Number(whole+fraction.padEnd(2,'0'))
+  check(Number.isSafeInteger(total),'Drawer total too large.')
+  return total
 }
 function validate(s:Fair,key:Module,fields:Fields){
   const data:Fields={}
@@ -156,6 +164,7 @@ function add(s:Fair,key:Module,fields:Fields,op:string,who:Member){
     check(+data.quantity<=+product.data.quantity,'Insufficient stock')
     const amount=cents(product.data.price)*Number(data.quantity)
     check(amount<=999999999,'Sale total too large.')
+    if(data.method==='Cash')check(Number.isSafeInteger(expectedCash(s,stand)+amount),'Drawer total too large.')
     product.data.quantity=String(+product.data.quantity-Number(data.quantity))
     data.amount=(amount/100).toFixed(2)
   }
@@ -230,7 +239,7 @@ function update(s:Fair,r:Row,c:Extract<Change,{id:string}>,m:Member,now:number,o
   }
   if(c.type==='count'){
     check(key==='stands'&&r.status==='Open','Shift closed.')
-    d.variance=((cents(v)-expectedCash(s,r))/100).toFixed(2)
+    d.variance=((drawerCents(v)-expectedCash(s,r))/100).toFixed(2)
     d.counted=v
     r.status='Counted'
     return
@@ -256,7 +265,7 @@ function update(s:Fair,r:Row,c:Extract<Change,{id:string}>,m:Member,now:number,o
     if(next==='Checked in')d.arrived=String(now)
     else d.hours=((now-Number(d.arrived))/3600000).toFixed(2)
   }
-  if(key==='facilities')check(!s.rows.some(x=>busy(x)&&[x.data.facility,x.data.lot,x.data.booth].includes(r.id)&&!['Departed','Cancelled'].includes(x.status)),'Active commitments remain.')
+  if(key==='facilities')check(!s.rows.some(x=>current(s,x)&&busy(x)&&[x.data.facility,x.data.lot,x.data.booth].includes(r.id)&&!['Departed','Cancelled'].includes(x.status)),'Active commitments remain.')
   r.status=next
   if(key==='rentals'){
     if(next==='Agreement')d.agreement=clean(v)
@@ -275,12 +284,18 @@ export function apply(before:Fair,ctx:Context,cmd:Command):Fair {
   const c=cmd.change
   // Gate scans touch one pass and append one receipt. Keep unmodified rows shared.
   const s=c.type==='scan'?{...before,rows:before.rows.slice(),audit:before.audit.slice()}:structuredClone(before)
-  check(['brand','configure','access','edition','handoff','add','scan','step','cancel','correct','replace','count','return','judge','adjust'].includes(c.type),'Unknown operation')
+  check(['schedule','brand','configure','access','edition','handoff','add','scan','step','cancel','correct','replace','count','return','judge','adjust'].includes(c.type),'Unknown operation')
   const visitor=ctx.account===':visitor'
   const m:Member=visitor?{account:ctx.account,role:'Staff',modules:['rentals']}:member(s,ctx.account)
   if(visitor)check(c.type==='add'&&c.module==='rentals'&&get(s,c.fields.facility,'facilities').data.published==='Published','Public requests only.')
   let target=s.id
   switch(c.type){
+    case 'schedule':
+      check(m.role==='Owner'&&ctx.host==='cloud','Owner in cloud mode required.')
+      check(Number.isSafeInteger(c.start)&&Number.isSafeInteger(c.end)&&c.start<c.end&&
+        Math.max(Math.abs(c.start),Math.abs(c.end))<=8640000000000000,'End must follow start.')
+      s.window={start:c.start,end:c.end}
+      break
     case 'brand':{
       check(admin(m)&&/^#[0-9a-f]{6}$/i.test(c.brand.accent),'Invalid branding or access denied.')
       s.name=clean(c.brand.name)
@@ -311,6 +326,7 @@ export function apply(before:Fair,ctx:Context,cmd:Command):Fair {
     }
     case 'handoff':
       check(m.role==='Owner'&&c.checkpoint===s.revision&&c.target===(ctx.host==='cloud'?'site':'cloud'),'Invalid handoff.')
+      if(c.target==='cloud')delete s.window
       s.authority=c.target
       s.epoch++
       target=c.target
@@ -331,7 +347,7 @@ export function apply(before:Fair,ctx:Context,cmd:Command):Fair {
     case 'scan':{
       check(s.enabled.includes('tickets')&&can(m,'tickets'),'Access denied')
       const code=c.code.trim().toUpperCase()
-      const index=s.rows.findIndex(r=>r.module==='tickets'&&r.edition===s.edition&&r.data.code===code)
+      const index=s.rows.findIndex(r=>r.module==='tickets'&&r.edition===s.edition&&r.id.toUpperCase()===code)
       check(index>=0,'Pass unavailable, expired or already used.')
       const pass=s.rows[index]=structuredClone(s.rows[index])
       const date=wallTime(ctx.now,s.zone).slice(0,10)

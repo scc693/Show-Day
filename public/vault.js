@@ -1,10 +1,11 @@
 // All writes run inside one IndexedDB transaction. No storage fallback or automatic retries.
 const opened=new Promise((resolve,reject)=>{
-  const request=indexedDB.open('showday.suite.v2',1)
+  const request=indexedDB.open('showday.suite.v2',2)
   request.onupgradeneeded=()=>{
-    for(const name of ['installations','archives','access'])request.result.createObjectStore(name)
+    for(const name of ['installations','archives','access','attachments'])
+      if(!request.result.objectStoreNames.contains(name))request.result.createObjectStore(name)
   }
-  request.onsuccess=()=>resolve(request.result)
+  request.onsuccess=()=>{request.result.onversionchange=()=>request.result.close();resolve(request.result)}
   request.onerror=()=>reject(request.error)
 })
 export async function tx(names,mode,run){
@@ -25,11 +26,50 @@ export async function tx(names,mode,run){
   })
 }
 export const list=()=>tx(['installations'],'readonly',(store,then)=>then(store('installations').getAll(),rows=>rows.map(({cloud})=>({id:cloud.head.id,name:cloud.head.name}))))
-export const read=id=>tx(['installations'],'readonly',(store,then)=>then(store('installations').get(id),pair=>pair))
-export const create=pair=>tx(['installations'],'readwrite',store=>store('installations').add(pair,pair.cloud.head.id))
-export const update=(id,fn)=>tx(['installations'],'readwrite',(store,then)=>{
-  const table=store('installations')
-  then(table.get(id),pair=>{fn(pair);table.put(pair,id)})
+const stores=['installations','attachments']
+function visitFiles(pair,visit){
+  for(const replica of [pair.cloud,pair.site]){
+    for(const row of replica.head.rows)if(row.file)visit(row.id,row.file)
+    for(const {cmd} of replica.journal)if(cmd.change.file)visit(cmd.operation,cmd.change.file)
+  }
+}
+// Existing installations migrate atomically on their next successful write.
+function save(store,pair,method){
+  const id=pair.cloud.head.id
+  const seen=new Set()
+  visitFiles(pair,(key,file)=>{
+    if(!file.base64)return
+    if(!seen.has(key))store('attachments').put(file.base64,[id,key])
+    seen.add(key)
+    delete file.base64
+  })
+  store('installations')[method](pair,id)
+}
+function load(store,then,id,include,done){
+  then(store('installations').get(id),pair=>{
+    if(!include)return done(pair)
+    const missing=new Map()
+    visitFiles(pair,(key,file)=>{
+      if(file.base64||include!==true&&include!==key)return
+      if(!missing.has(key))missing.set(key,[])
+      missing.get(key).push(file)
+    })
+    if(!missing.size)return done(pair)
+    for(const [key,files] of missing)then(store('attachments').get([id,key]),bytes=>{
+      if(!bytes)throw Error('Missing attachment.')
+      for(const file of files)file.base64=bytes
+      missing.delete(key)
+      if(!missing.size)return done(pair)
+    })
+  })
+}
+export const read=(id,include=false)=>tx(stores,'readonly',(store,then)=>load(store,then,id,include,pair=>pair))
+export const create=pair=>tx(stores,'readwrite',store=>save(store,structuredClone(pair),'add'))
+export const update=(id,fn,include=false)=>tx(stores,'readwrite',(store,then)=>{
+  load(store,then,id,include,pair=>{
+    fn(pair)
+    save(store,pair,'put')
+  })
 })
 export function archive(id,account,action,file){
   return tx(['installations','archives','access'],'readwrite',(store,then)=>{

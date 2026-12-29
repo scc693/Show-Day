@@ -60,9 +60,10 @@ test('one gate admission, void and replacement, lot capacity',()=>{
   role('gate','Gate attendant')
   const pass=add('tickets',ticket)
   move(pass,'replace','T02')
-  assert.throws(()=>run({type:'scan',code:'T01'},'gate'))
-  run({type:'scan',code:'T02'},'gate')
-  assert.throws(()=>run({type:'scan',code:'T02'},'gate'))
+  const replacement=state().rows.at(-1).id
+  assert.throws(()=>run({type:'scan',code:pass},'gate'))
+  run({type:'scan',code:replacement},'gate')
+  assert.throws(()=>run({type:'scan',code:replacement},'gate'))
   assert.throws(()=>add('tickets',{...ticket,code:'test'},'gate'))
   assert.equal(view(state(),'gate','tickets')[0].data.price,undefined)
   const lot=add('facilities',{...place,kind:'Parking lot'})
@@ -158,7 +159,7 @@ for(const kind of ['sqlite','mock D1'])test(kind+' · isolated binding, receipts
     assert.deepEqual(await repo.receipt('owner',cmd.operation),receipt)
     await assert.rejects(repo.execute(owner,{...cmd,change:{type:'configure',enabled:[]}}),/reused/)
     const {head}=await repo.read()
-    const scan=()=>repo.execute(owner,command(head,{type:'scan',code:ticket.code}))
+    const scan=()=>repo.execute(owner,command(head,{type:'scan',code:cmd.operation}))
     const result=await Promise.allSettled([scan(),scan()])
     assert.equal(result.filter(r=>r.status==='fulfilled').length,1)
     const session={...owner,fair:base.id}
