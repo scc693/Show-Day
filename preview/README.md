@@ -1,5 +1,9 @@
 # Show Day 2.0 private test
 
+> **Show-Day 2.0 is isolated.** `2.0-Skunkworks` is separate from `skunkworks` and the normal promotion path. Do not merge, copy or cherry-pick work across this boundary, promote it, or publish a release until Stuart explicitly authorizes that specific release and destination manually. Passing tests, PR approval and owner-only preview access do not grant permission. Keep data, credentials and infrastructure separate.
+>
+> Develop and test in **Codex Cloud** by default. Use **Codex Desktop** only when a task explicitly requires it. Record why Desktop is needed.
+
 The owner authorized this branch, the private test hostname and its dedicated resources. Keep all other environments out of this experiment. No automatic deployments, production imports, shared mode, external integrations or real fair records. The original skunkworks branch stays local.
 
 - Branch `2.0-Skunkworks` on scc693/Show-Day. Git pushes alone do not publish updates.
