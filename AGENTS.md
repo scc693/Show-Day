@@ -1,5 +1,7 @@
 # Show Day · Canary · stress testing and fixes instructions
 
+> **Show-Day 2.0 is isolated.** `2.0-Skunkworks` is separate from `skunkworks` and the normal promotion path. Do not merge, copy or cherry-pick work across this boundary, promote it, or publish a release until Stuart explicitly authorizes that specific release and destination manually. Passing tests, PR approval and owner-only preview access do not grant permission. Keep data, credentials and infrastructure separate.
+
 Accept scoped feature candidates and reproducible defects. Record device, concurrency, latency, failed operations and reconciliation. Bound stress runs and stop on errors or data drift. Never load-test production. Verify signed-in health, role, revision, Help build and the exact successful push. Return fixes to feature. Require separate sign-off before promotion.
 
 Read [the branch policy](BRANCHES.md) before work. It governs routing and promotion.

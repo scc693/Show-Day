@@ -1,5 +1,7 @@
 # Show Day · Canary · stress testing and fixes
 
+> **Show-Day 2.0 is isolated.** `2.0-Skunkworks` is separate from `skunkworks` and the normal promotion path. Do not merge, copy or cherry-pick work across this boundary, promote it, or publish a release until Stuart explicitly authorizes that specific release and destination manually. Passing tests, PR approval and owner-only preview access do not grant permission. Keep data, credentials and infrastructure separate.
+
 [Sign in to semi-live staging](https://showday-staging.clearteck.org/api/login) with an approved tester account. Use synthetic data. Merging here triggers a live staging build.
 
 [Branch policy](BRANCHES.md) · [Contributor instructions](AGENTS.md)
