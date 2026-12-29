@@ -6,7 +6,10 @@ Show Day supports an indoor fair office, check-in desks and judging recorders. A
 
 ```mermaid
 flowchart TD
-  A[Short-lived branch] --> B[Tests and pull request]
+  S[Local skunkworks] -->|Scoped idea| A[Feature development]
+  U[End user discussion] --> A
+  A --> B[Tests and pull request]
+  F1[Bug fix] --> B
   B --> C[Reviewed Canary-Build merge]
   C --> D{Exact push SHA passed?}
   D -->|No| E[Stop and fix]
@@ -14,14 +17,15 @@ flowchart TD
   F --> G[Verify identity and rehearse through Access]
   G --> H{Staging accepted?}
   H -->|No| E
-  H -->|Yes| I[Promotion PR to main]
-  I --> J[Verify main SHA and matching bundle]
+  H -->|Yes| I[Promotion PR and backup check]
+  I --> T[Rotate backup after merge]
+  T --> J[Verify main SHA and matching bundle]
   J --> K{Owner approves this release?}
   K -->|Yes| L[Manual production release and verification]
   K -->|No| M[Leave production unchanged]
 ```
 
-1. Fetch origin and inspect `git status --short --branch`. Branch from a fresh `origin/Canary-Build` for feature work. Use a descriptive name such as `p1/revision-check`. For a production-line repair, start from `origin/main`, agree on its scope and port the regression to Canary.
+1. Fetch origin and inspect `git status --short --branch`. Follow [the branch policy](../BRANCHES.md). Branch from origin/feature for feature work and origin/Canary-Build for staging fixes. Use a descriptive name such as `work/revision-check`. For a production-line repair, start from `origin/main`, agree on its scope and port the regression to Canary.
 2. Describe the affected user, expected behavior, reproduction steps and acceptance checks. Identify data read, data changed and what happens if the connection drops halfway through.
 3. Implement the smallest independently testable slice. Cover the previous failure, normal path and a denied or interrupted path. Review both the staged and unstaged diff. Commit and push the branch before requesting a hosted test.
 4. Open a pull request with the exact base, before/after behavior, touched roles, tests, compatibility and recovery plan. Keep changes to SQL, authorization, deployment and backup formats easy to review. Recheck CI after any new commit. Never push directly to a deployment branch to bypass review.

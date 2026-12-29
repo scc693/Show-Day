@@ -1,4 +1,10 @@
-# Show Day · Alpha v0.3.5
+# Show Day · Main · launch
+
+This is the launch line. A merge updates Git history and the source backup. Production still requires explicit owner approval. Verify the deployed SHA independently of this README.
+
+[Branch policy](BRANCHES.md) · [Contributor instructions](AGENTS.md)
+
+## Application reference
 
 [Contributor rules](AGENTS.md) · [Development workflow](docs/DEVELOPMENT.md) · [Release runbook](DEPLOYMENT.md)
 

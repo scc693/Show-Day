@@ -1,0 +1,64 @@
+name: Main source continuity
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  snapshot-ready:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the exact pre-merge source is recoverable
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+          test "$(git rev-parse HEAD)" = "$(git show origin/backup:snapshots.json | jq -er .current)"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse origin/backup:current)"
+          git merge-base --is-ancestor HEAD origin/backup
+
+  rotate:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      contents: write
+    concurrency: rotate-main-source
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Retain the previous release and prepare the next backup
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+          base=$(git rev-parse origin/backup)
+          old=$(git show "$base:snapshots.json" | jq -er .current)
+          test "$(git rev-parse "$old^{tree}")" = "$(git rev-parse "$base:current")"
+          if [ "$old" = "$GITHUB_SHA" ]; then exit 0; fi
+          test "$old" = "${BEFORE:-$(git rev-parse HEAD^1)}"
+          git merge-base --is-ancestor "$old" HEAD
+          export GIT_INDEX_FILE="$RUNNER_TEMP/backup-index"
+          git read-tree "$base"
+          git rm -rq --cached -f -- current previous
+          git read-tree --prefix=previous/ "$old"
+          git read-tree --prefix=current/ HEAD
+          meta=$(jq -n --arg previous "$old" --arg current "$GITHUB_SHA" '{previous:$previous,current:$current}' | git hash-object -w --stdin)
+          git update-index --add --cacheinfo 100644,"$meta",snapshots.json
+          tree=$(git write-tree)
+          test "$(git rev-parse "$tree:current")" = "$(git rev-parse HEAD^{tree})"
+          test "$(git rev-parse "$tree:previous")" = "$(git rev-parse "$old^{tree}")"
+          next=$(git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit-tree "$tree" -p "$base" -p HEAD -m "Preserve $old and prepare $GITHUB_SHA")
+          git push origin "$next:refs/heads/backup"
+          test "$(git ls-remote origin refs/heads/backup | cut -f1)" = "$next"

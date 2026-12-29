@@ -1,11 +1,15 @@
-# Show Day contributor instructions
+# Show Day · Main · launch instructions
+
+Accept only a reviewed release matching accepted Canary content or tightly scoped maintenance. Confirm a current private data backup before a launch. Require a clean PR, passing tests and snapshot-ready against the latest base. Merge one PR at a time and verify backup rotation. Never auto-deploy production.
+
+Read [the branch policy](BRANCHES.md) before work. It governs routing and promotion.
 
 Read [the development guide](docs/DEVELOPMENT.md) and [the release runbook](DEPLOYMENT.md) first. These rules apply to every directory and to human and automated contributors.
 
 ## Start safely
 
 - Confirm the repository, branch, upstream SHA and working tree. Preserve unrelated edits. Never reset someone else's work, force-push, rewrite a released commit or silently resolve a schema conflict.
-- Develop on short-lived branches from `Canary-Build`. Target that branch in the pull request. Reserve `main` for reviewed promotions and explicitly scoped maintenance. Carry relevant maintenance fixes forward. Keep the legacy writer away from the upgraded database.
+- Route experiments to skunkworks, discussed user needs to feature and release rehearsal or defect fixes to Canary-Build. For main PRs verify the snapshot-ready check and the exact backup/current tree. Confirm rotation after merge.
 - Reproduce a bug before fixing it. Add a regression test. Keep changes narrow and use synthetic examples with anonymous exhibit text. Never copy private data, backups, credentials, Access assertions or organization settings into Git, test fixtures, screenshots, issues or logs.
 - Preserve browser-local practice, authenticated shared mode and the paper fallback. A failed shared operation must never switch to local storage or silently replay. Resolve uncertain writes by receipt or office reconciliation.
 - Verify authorization and current assignment server-side on every read, write and receipt lookup. Keep names, addresses and unrelated data out of recorder responses. Preserve leading-zero tags, stable exhibit IDs, immutable decision history, revision conflicts and atomic D1 writes.
