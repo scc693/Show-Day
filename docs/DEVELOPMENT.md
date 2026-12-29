@@ -1,5 +1,7 @@
 # Developing Show Day
 
+> **Show-Day 2.0 is isolated.** `2.0-Skunkworks` is separate from `skunkworks` and the normal promotion path. Do not merge, copy or cherry-pick work across this boundary, promote it, or publish a release until Stuart explicitly authorizes that specific release and destination manually. Passing tests, PR approval and owner-only preview access do not grant permission. Keep data, credentials and infrastructure separate.
+
 Show Day supports an indoor fair office, check-in desks and judging recorders. A fast rehearsal on a laptop is useful. Fair readiness also depends on what two people see after a disputed save, a lost connection or a restore.
 
 ## Branch and release workflow
