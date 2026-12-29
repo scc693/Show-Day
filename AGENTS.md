@@ -1,5 +1,7 @@
 # Show Day · Feature · end-user development instructions
 
+> **Show-Day 2.0 is isolated.** `2.0-Skunkworks` is separate from `skunkworks` and the normal promotion path. Do not merge, copy or cherry-pick work across this boundary, promote it, or publish a release until Stuart explicitly authorizes that specific release and destination manually. Passing tests, PR approval and owner-only preview access do not grant permission. Keep data, credentials and infrastructure separate.
+
 Start from feature and submit scoped work back here. At intake record the affected role, observed difficulty, desired behavior, what is excluded, acceptance examples and who will review. Use local tests. Capture feedback without private details. Promote selected work into a Canary-based topic with a rehearsal and rollback plan. No hosted tests or deployments from feature.
 
 Read [the branch policy](BRANCHES.md) before work. It governs routing and promotion.
