@@ -1,5 +1,7 @@
 # Show Day · Feature · end-user development
 
+> **Show-Day 2.0 is isolated.** `2.0-Skunkworks` is separate from `skunkworks` and the normal promotion path. Do not merge, copy or cherry-pick work across this boundary, promote it, or publish a release until Stuart explicitly authorizes that specific release and destination manually. Passing tests, PR approval and owner-only preview access do not grant permission. Keep data, credentials and infrastructure separate.
+
 Build only work tied to an actual fair-office, volunteer or recorder discussion. Keep this lane off hosted environments. Use the local instructions below and fictional examples.
 
 [Branch policy](BRANCHES.md) · [Contributor instructions](AGENTS.md)
