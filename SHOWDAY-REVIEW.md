@@ -2,6 +2,12 @@
 
 Reviewed [2.0-Skunkworks at 1e71c1a](https://github.com/scc693/Show-Day/tree/1e71c1a1b99e8022bad2ca4ae22c79d63515e00b) with Node 24 and Chromium on loopback. All records were fictional. No deployment or database changes. The hosted page returned Cloudflare Access, so the deployed revision and bindings remain unverified.
 
+## Implementation follow-up
+
+The findings below describe the reviewed revision. Commit f5049c3 addresses the five defects. The reproduction scripts now assert successful behavior, including legacy recovery, a full browser download and restore over 32 MiB, and stale-tab rejection. Reprint passes issued before the change. Their short codes remain display labels.
+
+See the [operations storage rehearsal](server/README.md) for the separate server interface, local measurements, import procedure and rollback limits. Browser development remains local to each profile.
+
 ## Findings in priority order
 
 ### 1. High — backup downloads can be impossible to recover

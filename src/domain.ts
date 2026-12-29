@@ -186,29 +186,54 @@ export function expectedCash(s:Fair,stand:Row){
 export function awards(s:Fair,r:Row){
   return get(s,r.data.category,'classes').data.division==='Adult'?['First','Second','Third','No award']:['Blue','Red','White']
 }
+export function canAdd(m:Member,key:Module){
+  return can(m,key)&&!['Volunteer','Judge','Gate attendant'].includes(m.role)&&
+    (m.role!=='Concession operator'||key==='sales')
+}
+// Role and lifecycle eligibility. References, quantities and conflicts are checked at commit.
+export function actionsFor(m:Member,r:Row){
+  const key=r.module,flow=catalog[key].stages
+  const actions:Record<string,string>={}
+  if(!can(m,key)||!flow.includes(r.status)||m.role==='Gate attendant')return actions
+  const next=flow[flow.indexOf(r.status)+1]
+  if(r.file)actions.file='Download attachment'
+  if(key==='exhibits'){
+    if(r.status==='Checked in')actions.judge='Record decision'
+    if(admin(m)&&['Submitted','Released'].includes(r.status))actions.return='Return for judging'
+    if(admin(m)&&r.status!=='Released')actions.correct='Correct placement'
+  }
+  if(key==='tickets'&&r.status==='Issued'){
+    actions.pass='Print pass'
+    actions.replace='Replace pass'
+  }
+  if(key==='stands'&&r.status==='Open')actions.count='Count drawer'
+  if(['products','inventory'].includes(key)&&r.status==='Active'&&m.role!=='Concession operator')
+    actions.adjust='Adjust stock'
+  if(next&&key!=='tickets'&&next!=='Submitted'&&next!=='Counted'&&m.role!=='Judge'&&
+    (m.role!=='Concession operator'||key==='sales')&&
+    (next!=='Released'||admin(m))&&(next!=='Reconciled'||admin(m)||m.role==='Department manager'))
+    actions.step=next==='Voided'?'Void sale':next
+  if(next&&['rentals','events','camps','tickets','shifts','parking'].includes(key)&&m.role!=='Volunteer')
+    actions.cancel=key==='tickets'?'Void pass':'Cancel'
+  return actions
+}
 function update(s:Fair,r:Row,c:Extract<Change,{id:string}>,m:Member,now:number,operation:string){
   check(visible(s,m,r),'Access denied')
   const key=r.module,d=r.data,v=c.value||''
-  if(m.role==='Gate attendant')throw Error('Scan the pass instead.')
-  if(m.role==='Judge')check(c.type==='judge','Only assigned decisions are available.')
-  if(m.role==='Volunteer')check(c.type==='step','Only shift check-in is available.')
-  if(m.role==='Concession operator')check(c.type==='count'||key==='sales'&&c.type==='step','Supervisor required')
+  check(Object.hasOwn(actionsFor(m,r),c.type),'Action unavailable or access denied.')
   const flow=catalog[key].stages
   const next=flow[flow.indexOf(r.status)+1]
   if(c.type==='cancel'){
-    check(['rentals','events','camps','tickets','shifts','parking'].includes(key)&&next&&flow.includes(r.status),'Cannot cancel.')
     r.status='Cancelled'
     return
   }
   if(c.type==='adjust'){
-    check(['inventory','products'].includes(key)&&r.status==='Active','Cannot adjust stock.')
     if(key==='products')check(standFor(s,r).status==='Open','Stand closed.')
     check(/^-?\d{1,9}$/.test(v),'Enter a signed stock change.')
     d.quantity=String(integer(String(+d.quantity+Number(v))))
     return
   }
   if(c.type==='replace'){
-    check(key==='tickets'&&r.status==='Issued','Pass unavailable.')
     const code=v.trim().toUpperCase()
     check(/^[A-Z0-9.-]{1,24}$/.test(code),'Invalid replacement pass code.')
     unique(s,key,'code',code)
@@ -218,12 +243,11 @@ function update(s:Fair,r:Row,c:Extract<Change,{id:string}>,m:Member,now:number,o
     return
   }
   if(c.type==='correct'){
-    check(key==='exhibits'&&admin(m)&&r.status!=='Released','Office correction required.')
     d.table=clean(v)
     return
   }
   if(c.type==='judge'){
-    check(key==='exhibits'&&r.status==='Checked in'&&awards(s,r).includes(v),'Invalid judging decision.')
+    check(awards(s,r).includes(v),'Invalid judging decision.')
     if(['First','Second','Third'].includes(v))check(!rows(s,key).some(x=>x.data.category===d.category&&x.data.award===v),'Place already awarded.')
     d.award=v
     s.decisions.push({id:r.id,award:v,by:m.account,at:now})
@@ -231,26 +255,19 @@ function update(s:Fair,r:Row,c:Extract<Change,{id:string}>,m:Member,now:number,o
     return
   }
   if(c.type==='return'){
-    check(admin(m)&&key==='exhibits'&&['Submitted','Released'].includes(r.status),'Office review required.')
     s.decisions.push({id:r.id,award:'Returned',by:m.account,at:now})
     delete d.award
     r.status='Checked in'
     return
   }
   if(c.type==='count'){
-    check(key==='stands'&&r.status==='Open','Shift closed.')
     d.variance=((drawerCents(v)-expectedCash(s,r))/100).toFixed(2)
     d.counted=v
     r.status='Counted'
     return
   }
-  check(c.type==='step'&&flow.includes(r.status)&&next&&key!=='tickets','Invalid status change.')
-  if(key==='exhibits'){
-    check(next!=='Submitted','Submit a decision first.')
-    if(next==='Released')check(admin(m),'Office release required.')
-  }
+  check(c.type==='step'&&next,'Invalid status change.')
   if(key==='projects'&&d.dependsOn)check(get(s,d.dependsOn,'projects').status==='Complete','Complete the prerequisite first.')
-  if(key==='stands')check(next==='Reconciled'&&(admin(m)||m.role==='Department manager'),'Supervisor required.')
   if(key==='sales'){
     check(standFor(s,r).status==='Open','Shift closed.')
     const p=get(s,d.product)
@@ -333,7 +350,7 @@ export function apply(before:Fair,ctx:Context,cmd:Command):Fair {
       break
     case 'add':
       check(s.enabled.includes(c.module)&&can(m,c.module),'Module unavailable')
-      check(!['Volunteer','Judge','Gate attendant'].includes(m.role)&&(m.role!=='Concession operator'||c.module==='sales'),'Access denied')
+      check(canAdd(m,c.module),'Access denied')
       check(!c.file||c.module==='documents','Only documents can have attachments.')
       target=add(s,c.module,c.fields,cmd.operation,m)
       if(c.file){

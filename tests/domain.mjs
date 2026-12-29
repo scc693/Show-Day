@@ -276,3 +276,15 @@ test('historical storage stays independent and the archive handler requires curr
     assert.deepEqual((await repo.read()).head.rows,[])
   }finally{history.close();db.close()}
 })
+test('vendor allocation expires at rollover while disabled year-round bookings still block archiving',()=>{
+  const {add,move,run}=desk()
+  const booth=add('facilities',{...place,kind:'Booth'})
+  const hall=add('facilities',{...place,name:'Hall'})
+  move(add('vendors',{...contact,booth,fee:'10',documents:'Sample'}))
+  move(add('rentals',rental(hall)))
+  assert.throws(()=>move(booth),/Active commitments/)
+  run({type:'configure',enabled:['facilities']})
+  run({type:'edition',name:'2028'})
+  move(booth)
+  assert.throws(()=>move(hall),/Active commitments/)
+})

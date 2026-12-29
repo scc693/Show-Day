@@ -2,9 +2,9 @@ import {balances,book} from './core/reports.js'
 import {barcode} from './passes.js'
 import icons from './icons.js'
 import {catalog,keys,profiles,admin,roles,can,expand} from './core/catalog.js'
-import {uid,current,provision,member,command,rows,view,portal,awards,cents,expectedCash,visible} from './core/domain.js'
+import {canAdd,actionsFor,uid,current,provision,member,command,rows,view,portal,awards,cents,expectedCash,visible} from './core/domain.js'
 import {instant,wallTime} from './core/time.js'
-import {install,active,append,sync,submitRequest,transfer} from './core/replica.js'
+import {install,active,append,sync,submitRequest,changeConnection} from './core/replica.js'
 import {snapshot,restoreCopy,checkSize} from './core/backup.js'
 import * as vault from './vault.js'
 import {decodeArchive,searchArchive} from './history.js'
@@ -121,30 +121,11 @@ function display(data){
   }))
 }
 function actions(r){
-  const a=(type,name)=>btn(type+':'+r.id,name)
-  const k=r.module,flow=catalog[k].stages
-  if(r.file&&r.status==='Archived')return a('file','Download attachment')
-  if(!flow.includes(r.status)||m.role==='Gate attendant')return ''
-  const next=flow[flow.indexOf(r.status)+1]
-  const controls=r.file?[a('file','Download attachment')]:[]
-  if(k==='exhibits'){
-    if(r.status==='Checked in')controls.push(a('judge','Record decision'))
-    if(admin(m)&&['Submitted','Released'].includes(r.status))controls.push(a('return','Return for judging'))
-    if(admin(m)&&r.status!=='Released')controls.push(a('correct','Correct placement'))
-  }
-  if(k==='tickets'&&next)controls.push(a('pass','Print pass'),a('replace','Replace pass'))
-  if(k==='stands'&&r.status==='Open')controls.push(a('count','Count drawer'))
-  if(['products','inventory'].includes(k)&&next&&m.role!=='Concession operator')controls.push(a('adjust','Adjust stock'))
-  if(next&&k!=='tickets'&&next!=='Submitted'&&next!=='Counted'&&m.role!=='Judge'&&
-    (next!=='Released'||admin(m))&&(next!=='Reconciled'||admin(m)||m.role==='Department manager'))
-    controls.push(a('step',next==='Voided'?'Void sale':next))
-  if(next&&['rentals','events','camps','tickets','shifts','parking'].includes(k)&&m.role!=='Volunteer')
-    controls.push(a('cancel',k==='tickets'?'Void pass':'Cancel'))
-  return controls.join('')
+  return Object.entries(actionsFor(m,r)).map(([type,label])=>btn(type+':'+r.id,label)).join('')
 }
 function records(){
   const result=view(s,account,page,offset,50)
-  const add=!['Volunteer','Judge','Gate attendant'].includes(m.role)&&(m.role!=='Concession operator'||page==='sales')
+  const add=canAdd(m,page)
   const extra=page==='tickets'?'<form id="scan" class="actions"><input required aria-label="Issuance ID" placeholder="Scan or enter issuance ID" name="code"><button class="primary">Admit</button></form>':''
   return `<div class="line"><h1>${title(page)}</h1>${add?btn('add','Add record','primary'):''}</div>${extra}
     <div class="line"><input id="filter" placeholder="Search this page" aria-label="Search this page">
@@ -187,11 +168,12 @@ function report(){
     ' scans</article>'+btn('export','Export current records')+'<h2>Recent activity</h2>'+s.audit.slice(-25).reverse().map(a=>'<article>'+esc(new Date(a.at).toLocaleString()+' · '+a.account+' · '+a.action+' · '+a.target)+'</article>').join('')
 }
 function settings(){
+  const window=s.window??pair.window
   return '<h1>Administration</h1><article><h2>'+esc(s.name)+'</h2>'+dl({zone:s.zone,edition:s.editions.at(-1).name,revision:s.revision})+
     '<div class="actions">'+btn('setup','New fair')+btn('brand','Fair identity')+btn('edition','New edition')+btn('modules','Configure modules','primary')+btn('backup','Save backup')+btn('recover','Recover a copy')+'</div></article>'+
     '<article><div class="line"><h2>Team access</h2>'+btn('access','Manage account')+'</div>'+
     s.members.map(x=>'<p>'+esc(x.account)+' · '+esc(x.role)+'</p>').join('')+'</article>'+
-    '<article><h2>On-site rehearsal</h2>'+dl({writer:s.authority,connection:pair.online?'Connected':'Offline',cloud:pair.cloud.head.revision,site:pair.site.head.revision,pending:pair.pending.length,window:(s.window??pair.window)?wallTime((s.window??pair.window).start,s.zone)+' – '+wallTime((s.window??pair.window).end,s.zone):'Unscheduled'})+
+    '<article><h2>On-site rehearsal</h2>'+dl({writer:s.authority,connection:pair.online?'Connected':'Offline',cloud:pair.cloud.head.revision,site:pair.site.head.revision,pending:pair.pending.length,window:window?wallTime(window.start,s.zone)+' – '+wallTime(window.end,s.zone):'Unscheduled'})+
     (pair.review||[]).map(entry=>'<p>Needs manual follow-up · '+esc(Object.values(entry.cmd.change.fields).join(' · '))+'</p>').join('')+
     (m.role==='Owner'?'<div class="actions">'+(s.authority==='cloud'?btn('schedule','Schedule window'):btn('network',pair.online?'Disconnect':'Reconnect'))+btn('transfer',s.authority==='cloud'?'Transfer to site':'Return to cloud')+'</div>':'')+'</article>'
 }
@@ -402,11 +384,7 @@ async function action(type,key){
   if(type==='schedule')return modal('Operating window',input('start','Start','datetime-local',wallTime(Date.now()-60000,s.zone))+input('end','End','datetime-local',wallTime(Date.now()+86400000,s.zone)),
     d=>write({type:'schedule',start:instant(d.start,s.zone),end:instant(d.end,s.zone)}))
   if(type==='network'||type==='transfer')return modal('Confirm operating change','<p>'+esc(type==='transfer'?'Verify replication and transfer exclusive write authority.':pair.online?'Simulate a lost internet connection.':'Reconnect and reconcile requests.')+'</p>',
-    ()=>vault.update(id,p=>{
-      if(member(active(p).head,account).role!=='Owner'||active(p).head.revision!==s.revision||active(p).head.epoch!==s.epoch||p.online!==pair.online)throw Error('Refresh the workspace.')
-      if(type==='transfer')transfer(p,account,Date.now())
-      else {p.online=!p.online;if(p.online)sync(p)}
-    },true),'Confirm')
+    ()=>vault.update(id,p=>changeConnection(p,account,s,pair.online,type,Date.now()),true),'Confirm')
   if(type==='import')return modal('Import historical backup',input('year','Year')+input('file','Original synthetic backup','file'),
     async d=>vault.archive(id,account,'import',await decodeArchive(d.file,d.year)),'Import')
   if(type==='export'&&admin(m)){

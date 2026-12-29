@@ -23,10 +23,23 @@ export function append(replica:Replica,entry:Entry){
   replica.journal.push(entry)
   return replica.head.audit.at(-1)!
 }
+// Only resolve old short codes while replaying committed history, at the original revision.
+export function replayEntry(head:Fair,entry:Entry):Entry{
+  const {cmd}=entry
+  if(cmd.change.type!=='scan'||cmd.change.code.trim().length>24)return entry
+  const code=cmd.change.code.trim().toUpperCase()
+  const pass=head.rows.find(r=>r.module==='tickets'&&r.edition===head.edition&&r.data.code===code)
+  check(pass,'Missing historical pass.')
+  return {...entry,cmd:{...cmd,change:{type:'scan',code:pass.id}}}
+}
 export function replicate(from:Replica,to:Replica,limit=Infinity){
   check(JSON.stringify(from.base)===JSON.stringify(to.base)&&to.journal.length<=from.journal.length,'Incompatible checkpoints.')
   check(to.journal.every((e,i)=>JSON.stringify(e)===JSON.stringify(from.journal[i])),'Divergent history. Stop and reconcile.')
-  for(const entry of from.journal.slice(to.journal.length,to.journal.length+limit))append(to,structuredClone(entry))
+  for(const entry of from.journal.slice(to.journal.length,to.journal.length+limit)){
+    append(to,replayEntry(to.head,structuredClone(entry)))
+    // Retain the exact source entry for subsequent prefix checks.
+    to.journal[to.journal.length-1]=structuredClone(entry)
+  }
   if(to.journal.length===from.journal.length)check(JSON.stringify(to.head)===JSON.stringify(from.head),'Replica verification failed.')
 }
 export function active(pair:Installation){return pair[pair.cloud.head.authority]}
@@ -48,6 +61,15 @@ export function sync(pair:Installation){
     pair.pending.shift()
   }
   replicate(writer,other)
+}
+export function changeConnection(pair:Installation,account:string,expected:Fair,online:boolean,action:'transfer'|'network',now:number){
+  const head=active(pair).head
+  check(member(head,account).role==='Owner'&&head.id===expected.id&&head.generation===expected.generation&&
+    head.revision===expected.revision&&head.epoch===expected.epoch&&pair.online===online,'Refresh the workspace.')
+  if(action==='transfer')return transfer(pair,account,now)
+  check(head.authority==='site','Transfer to site first.')
+  pair.online=!online
+  if(pair.online)sync(pair)
 }
 export function transfer(pair:Installation,account:string,now:number){
   check(pair.online,'Reconnect before handoff.')

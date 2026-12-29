@@ -1,5 +1,5 @@
 // Local rehearsal only. A dedicated database holds one organization's journal.
-import {append} from '../src/replica.ts'
+import {append,replayEntry} from '../src/replica.ts'
 import {member} from '../src/domain.ts'
 export const schema=`
 CREATE TABLE IF NOT EXISTS review(request TEXT NOT NULL CHECK(json_valid(request))) STRICT;
@@ -23,7 +23,7 @@ export function repository(db,fair){
     for(const row of await db.all('SELECT revision,operation,entry FROM journal ORDER BY revision')){
       const entry=JSON.parse(row.entry)
       if(entry.cmd.operation!==row.operation||row.revision!==copy.head.revision+1)throw Error('Damaged journal index')
-      append(copy,entry)
+      append(copy,replayEntry(copy.head,entry))
     }
     return copy
   }
