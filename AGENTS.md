@@ -1,5 +1,7 @@
 # Show Day · Main · launch instructions
 
+> **Show-Day 2.0 is isolated.** `2.0-Skunkworks` is separate from `skunkworks` and the normal promotion path. Do not merge, copy or cherry-pick work across this boundary, promote it, or publish a release until Stuart explicitly authorizes that specific release and destination manually. Passing tests, PR approval and owner-only preview access do not grant permission. Keep data, credentials and infrastructure separate.
+
 Accept only a reviewed release matching accepted Canary content or tightly scoped maintenance. Confirm a current private data backup before a launch. Require a clean PR, passing tests and snapshot-ready against the latest base. Merge one PR at a time and verify backup rotation. Never auto-deploy production.
 
 Read [the branch policy](BRANCHES.md) before work. It governs routing and promotion.
